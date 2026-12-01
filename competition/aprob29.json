@@ -1,0 +1,775 @@
+{
+ "students": [
+  {
+   "code": "У01",
+   "group": "A",
+   "n": 1,
+   "before": {
+    "vocab": 8,
+    "gram": 5,
+    "read": 4,
+    "mot": 15
+   },
+   "after": {
+    "vocab": 12,
+    "gram": 8,
+    "read": 7,
+    "mot": 23
+   },
+   "sum_before": 32,
+   "sum_after": 50,
+   "gain_pp": 25.0,
+   "topics": 16
+  },
+  {
+   "code": "У02",
+   "group": "A",
+   "n": 2,
+   "before": {
+    "vocab": 9,
+    "gram": 4,
+    "read": 5,
+    "mot": 10
+   },
+   "after": {
+    "vocab": 11,
+    "gram": 7,
+    "read": 8,
+    "mot": 20
+   },
+   "sum_before": 28,
+   "sum_after": 46,
+   "gain_pp": 25.0,
+   "topics": 15
+  },
+  {
+   "code": "У03",
+   "group": "A",
+   "n": 3,
+   "before": {
+    "vocab": 7,
+    "gram": 6,
+    "read": 6,
+    "mot": 18
+   },
+   "after": {
+    "vocab": 13,
+    "gram": 11,
+    "read": 9,
+    "mot": 26
+   },
+   "sum_before": 37,
+   "sum_after": 59,
+   "gain_pp": 30.6,
+   "topics": 16
+  },
+  {
+   "code": "У04",
+   "group": "A",
+   "n": 4,
+   "before": {
+    "vocab": 9,
+    "gram": 6,
+    "read": 2,
+    "mot": 17
+   },
+   "after": {
+    "vocab": 14,
+    "gram": 10,
+    "read": 8,
+    "mot": 21
+   },
+   "sum_before": 34,
+   "sum_after": 53,
+   "gain_pp": 26.4,
+   "topics": 16
+  },
+  {
+   "code": "У05",
+   "group": "A",
+   "n": 5,
+   "before": {
+    "vocab": 10,
+    "gram": 6,
+    "read": 4,
+    "mot": 16
+   },
+   "after": {
+    "vocab": 18,
+    "gram": 12,
+    "read": 9,
+    "mot": 23
+   },
+   "sum_before": 36,
+   "sum_after": 62,
+   "gain_pp": 36.1,
+   "topics": 15
+  },
+  {
+   "code": "У06",
+   "group": "A",
+   "n": 6,
+   "before": {
+    "vocab": 15,
+    "gram": 9,
+    "read": 8,
+    "mot": 20
+   },
+   "after": {
+    "vocab": 18,
+    "gram": 11,
+    "read": 10,
+    "mot": 27
+   },
+   "sum_before": 52,
+   "sum_after": 66,
+   "gain_pp": 19.4,
+   "topics": 13
+  },
+  {
+   "code": "У07",
+   "group": "A",
+   "n": 7,
+   "before": {
+    "vocab": 12,
+    "gram": 9,
+    "read": 7,
+    "mot": 20
+   },
+   "after": {
+    "vocab": 20,
+    "gram": 12,
+    "read": 10,
+    "mot": 28
+   },
+   "sum_before": 48,
+   "sum_after": 70,
+   "gain_pp": 30.6,
+   "topics": 17
+  },
+  {
+   "code": "У08",
+   "group": "A",
+   "n": 8,
+   "before": {
+    "vocab": 13,
+    "gram": 7,
+    "read": 6,
+    "mot": 20
+   },
+   "after": {
+    "vocab": 19,
+    "gram": 11,
+    "read": 8,
+    "mot": 25
+   },
+   "sum_before": 46,
+   "sum_after": 63,
+   "gain_pp": 23.6,
+   "topics": 18
+  },
+  {
+   "code": "У09",
+   "group": "A",
+   "n": 9,
+   "before": {
+    "vocab": 10,
+    "gram": 7,
+    "read": 5,
+    "mot": 20
+   },
+   "after": {
+    "vocab": 16,
+    "gram": 9,
+    "read": 8,
+    "mot": 27
+   },
+   "sum_before": 42,
+   "sum_after": 60,
+   "gain_pp": 25.0,
+   "topics": 15
+  },
+  {
+   "code": "У10",
+   "group": "A",
+   "n": 10,
+   "before": {
+    "vocab": 9,
+    "gram": 4,
+    "read": 3,
+    "mot": 12
+   },
+   "after": {
+    "vocab": 15,
+    "gram": 8,
+    "read": 7,
+    "mot": 24
+   },
+   "sum_before": 28,
+   "sum_after": 54,
+   "gain_pp": 36.1,
+   "topics": 11
+  },
+  {
+   "code": "У11",
+   "group": "A",
+   "n": 11,
+   "before": {
+    "vocab": 7,
+    "gram": 3,
+    "read": 2,
+    "mot": 10
+   },
+   "after": {
+    "vocab": 13,
+    "gram": 7,
+    "read": 6,
+    "mot": 19
+   },
+   "sum_before": 22,
+   "sum_after": 45,
+   "gain_pp": 31.9,
+   "topics": 17
+  },
+  {
+   "code": "У12",
+   "group": "A",
+   "n": 12,
+   "before": {
+    "vocab": 11,
+    "gram": 5,
+    "read": 4,
+    "mot": 17
+   },
+   "after": {
+    "vocab": 14,
+    "gram": 7,
+    "read": 6,
+    "mot": 21
+   },
+   "sum_before": 37,
+   "sum_after": 48,
+   "gain_pp": 15.3,
+   "topics": 14
+  },
+  {
+   "code": "У13",
+   "group": "A",
+   "n": 13,
+   "before": {
+    "vocab": 13,
+    "gram": 7,
+    "read": 7,
+    "mot": 21
+   },
+   "after": {
+    "vocab": 20,
+    "gram": 10,
+    "read": 9,
+    "mot": 28
+   },
+   "sum_before": 48,
+   "sum_after": 67,
+   "gain_pp": 26.4,
+   "topics": 19
+  },
+  {
+   "code": "У14",
+   "group": "A",
+   "n": 14,
+   "before": {
+    "vocab": 16,
+    "gram": 10,
+    "read": 8,
+    "mot": 25
+   },
+   "after": {
+    "vocab": 20,
+    "gram": 12,
+    "read": 10,
+    "mot": 30
+   },
+   "sum_before": 59,
+   "sum_after": 72,
+   "gain_pp": 18.1,
+   "topics": 12
+  },
+  {
+   "code": "У15",
+   "group": "A",
+   "n": 15,
+   "before": {
+    "vocab": 3,
+    "gram": 2,
+    "read": 3,
+    "mot": 10
+   },
+   "after": {
+    "vocab": 10,
+    "gram": 6,
+    "read": 6,
+    "mot": 18
+   },
+   "sum_before": 18,
+   "sum_after": 40,
+   "gain_pp": 30.6,
+   "topics": 17
+  },
+  {
+   "code": "У16",
+   "group": "B",
+   "n": 16,
+   "before": {
+    "vocab": 8,
+    "gram": 5,
+    "read": 4,
+    "mot": 14
+   },
+   "after": {
+    "vocab": 17,
+    "gram": 10,
+    "read": 9,
+    "mot": 25
+   },
+   "sum_before": 31,
+   "sum_after": 61,
+   "gain_pp": 41.7,
+   "topics": 19
+  },
+  {
+   "code": "У17",
+   "group": "B",
+   "n": 17,
+   "before": {
+    "vocab": 6,
+    "gram": 4,
+    "read": 3,
+    "mot": 12
+   },
+   "after": {
+    "vocab": 14,
+    "gram": 9,
+    "read": 7,
+    "mot": 22
+   },
+   "sum_before": 25,
+   "sum_after": 52,
+   "gain_pp": 37.5,
+   "topics": 18
+  },
+  {
+   "code": "У18",
+   "group": "B",
+   "n": 18,
+   "before": {
+    "vocab": 12,
+    "gram": 7,
+    "read": 6,
+    "mot": 18
+   },
+   "after": {
+    "vocab": 19,
+    "gram": 11,
+    "read": 9,
+    "mot": 26
+   },
+   "sum_before": 43,
+   "sum_after": 65,
+   "gain_pp": 30.6,
+   "topics": 17
+  },
+  {
+   "code": "У19",
+   "group": "B",
+   "n": 19,
+   "before": {
+    "vocab": 9,
+    "gram": 5,
+    "read": 4,
+    "mot": 15
+   },
+   "after": {
+    "vocab": 15,
+    "gram": 8,
+    "read": 7,
+    "mot": 23
+   },
+   "sum_before": 33,
+   "sum_after": 53,
+   "gain_pp": 27.8,
+   "topics": 19
+  },
+  {
+   "code": "У20",
+   "group": "B",
+   "n": 20,
+   "before": {
+    "vocab": 10,
+    "gram": 6,
+    "read": 5,
+    "mot": 16
+   },
+   "after": {
+    "vocab": 18,
+    "gram": 11,
+    "read": 9,
+    "mot": 27
+   },
+   "sum_before": 37,
+   "sum_after": 65,
+   "gain_pp": 38.9,
+   "topics": 18
+  },
+  {
+   "code": "У21",
+   "group": "B",
+   "n": 21,
+   "before": {
+    "vocab": 14,
+    "gram": 9,
+    "read": 7,
+    "mot": 21
+   },
+   "after": {
+    "vocab": 20,
+    "gram": 12,
+    "read": 10,
+    "mot": 28
+   },
+   "sum_before": 51,
+   "sum_after": 70,
+   "gain_pp": 26.4,
+   "topics": 16
+  },
+  {
+   "code": "У22",
+   "group": "B",
+   "n": 22,
+   "before": {
+    "vocab": 5,
+    "gram": 3,
+    "read": 2,
+    "mot": 11
+   },
+   "after": {
+    "vocab": 13,
+    "gram": 7,
+    "read": 6,
+    "mot": 20
+   },
+   "sum_before": 21,
+   "sum_after": 46,
+   "gain_pp": 34.7,
+   "topics": 19
+  },
+  {
+   "code": "У23",
+   "group": "B",
+   "n": 23,
+   "before": {
+    "vocab": 11,
+    "gram": 6,
+    "read": 5,
+    "mot": 17
+   },
+   "after": {
+    "vocab": 16,
+    "gram": 9,
+    "read": 8,
+    "mot": 24
+   },
+   "sum_before": 39,
+   "sum_after": 57,
+   "gain_pp": 25.0,
+   "topics": 13
+  },
+  {
+   "code": "У24",
+   "group": "B",
+   "n": 24,
+   "before": {
+    "vocab": 7,
+    "gram": 4,
+    "read": 3,
+    "mot": 13
+   },
+   "after": {
+    "vocab": 15,
+    "gram": 8,
+    "read": 8,
+    "mot": 23
+   },
+   "sum_before": 27,
+   "sum_after": 54,
+   "gain_pp": 37.5,
+   "topics": 16
+  },
+  {
+   "code": "У25",
+   "group": "B",
+   "n": 25,
+   "before": {
+    "vocab": 13,
+    "gram": 8,
+    "read": 7,
+    "mot": 19
+   },
+   "after": {
+    "vocab": 18,
+    "gram": 11,
+    "read": 9,
+    "mot": 25
+   },
+   "sum_before": 47,
+   "sum_after": 63,
+   "gain_pp": 22.2,
+   "topics": 14
+  },
+  {
+   "code": "У26",
+   "group": "B",
+   "n": 26,
+   "before": {
+    "vocab": 8,
+    "gram": 5,
+    "read": 4,
+    "mot": 14
+   },
+   "after": {
+    "vocab": 12,
+    "gram": 7,
+    "read": 6,
+    "mot": 19
+   },
+   "sum_before": 31,
+   "sum_after": 44,
+   "gain_pp": 18.1,
+   "topics": 12
+  },
+  {
+   "code": "У27",
+   "group": "B",
+   "n": 27,
+   "before": {
+    "vocab": 9,
+    "gram": 6,
+    "read": 4,
+    "mot": 15
+   },
+   "after": {
+    "vocab": 16,
+    "gram": 10,
+    "read": 9,
+    "mot": 24
+   },
+   "sum_before": 34,
+   "sum_after": 59,
+   "gain_pp": 34.7,
+   "topics": 18
+  },
+  {
+   "code": "У28",
+   "group": "B",
+   "n": 28,
+   "before": {
+    "vocab": 15,
+    "gram": 9,
+    "read": 8,
+    "mot": 22
+   },
+   "after": {
+    "vocab": 19,
+    "gram": 11,
+    "read": 10,
+    "mot": 27
+   },
+   "sum_before": 54,
+   "sum_after": 67,
+   "gain_pp": 18.1,
+   "topics": 15
+  },
+  {
+   "code": "У29",
+   "group": "B",
+   "n": 29,
+   "before": {
+    "vocab": 6,
+    "gram": 3,
+    "read": 2,
+    "mot": 10
+   },
+   "after": {
+    "vocab": 14,
+    "gram": 8,
+    "read": 7,
+    "mot": 21
+   },
+   "sum_before": 21,
+   "sum_after": 50,
+   "gain_pp": 40.3,
+   "topics": 19
+  }
+ ],
+ "all": {
+  "label": "Всего",
+  "n": 29,
+  "metrics": {
+   "vocab": {
+    "mean_before": 9.83,
+    "mean_after": 15.83,
+    "pct_before": 49.1,
+    "pct_after": 79.1,
+    "growth": 30.0,
+    "high_before": 1,
+    "high_after": 15
+   },
+   "gram": {
+    "mean_before": 5.86,
+    "mean_after": 9.41,
+    "pct_before": 48.9,
+    "pct_after": 78.4,
+    "growth": 29.6,
+    "high_before": 1,
+    "high_after": 15
+   },
+   "read": {
+    "mean_before": 4.76,
+    "mean_after": 8.1,
+    "pct_before": 47.6,
+    "pct_after": 81.0,
+    "growth": 33.4,
+    "high_before": 3,
+    "high_after": 19
+   },
+   "mot": {
+    "mean_before": 16.14,
+    "mean_after": 23.93,
+    "pct_before": 53.8,
+    "pct_after": 79.8,
+    "growth": 26.0,
+    "high_before": 1,
+    "high_after": 16
+   }
+  },
+  "total": {
+   "mean_before": 36.59,
+   "mean_after": 57.28,
+   "pct_before": 50.8,
+   "pct_after": 79.5,
+   "growth": 28.7,
+   "mean_before_s": "36,6",
+   "mean_after_s": "57,3"
+  }
+ },
+ "group_a": {
+  "label": "Подгруппа А",
+  "n": 15,
+  "metrics": {
+   "vocab": {
+    "mean_before": 10.13,
+    "mean_after": 15.53,
+    "pct_before": 50.7,
+    "pct_after": 77.7,
+    "growth": 27.0,
+    "high_before": 1,
+    "high_after": 7
+   },
+   "gram": {
+    "mean_before": 6.0,
+    "mean_after": 9.4,
+    "pct_before": 50.0,
+    "pct_after": 78.3,
+    "growth": 28.3,
+    "high_before": 1,
+    "high_after": 8
+   },
+   "read": {
+    "mean_before": 4.93,
+    "mean_after": 8.07,
+    "pct_before": 49.3,
+    "pct_after": 80.7,
+    "growth": 31.3,
+    "high_before": 2,
+    "high_after": 10
+   },
+   "mot": {
+    "mean_before": 16.73,
+    "mean_after": 24.0,
+    "pct_before": 55.8,
+    "pct_after": 80.0,
+    "growth": 24.2,
+    "high_before": 1,
+    "high_after": 8
+   }
+  },
+  "total": {
+   "mean_before": 37.8,
+   "mean_after": 57.0,
+   "pct_before": 52.5,
+   "pct_after": 79.2,
+   "growth": 26.7,
+   "mean_before_s": "37,8",
+   "mean_after_s": "57,0"
+  }
+ },
+ "group_b": {
+  "label": "Подгруппа Б",
+  "n": 14,
+  "metrics": {
+   "vocab": {
+    "mean_before": 9.5,
+    "mean_after": 16.14,
+    "pct_before": 47.5,
+    "pct_after": 80.7,
+    "growth": 33.2,
+    "high_before": 0,
+    "high_after": 8
+   },
+   "gram": {
+    "mean_before": 5.71,
+    "mean_after": 9.43,
+    "pct_before": 47.6,
+    "pct_after": 78.6,
+    "growth": 31.0,
+    "high_before": 0,
+    "high_after": 7
+   },
+   "read": {
+    "mean_before": 4.57,
+    "mean_after": 8.14,
+    "pct_before": 45.7,
+    "pct_after": 81.4,
+    "growth": 35.7,
+    "high_before": 1,
+    "high_after": 9
+   },
+   "mot": {
+    "mean_before": 15.5,
+    "mean_after": 23.86,
+    "pct_before": 51.7,
+    "pct_after": 79.5,
+    "growth": 27.9,
+    "high_before": 0,
+    "high_after": 8
+   }
+  },
+  "total": {
+   "mean_before": 35.29,
+   "mean_after": 57.57,
+   "pct_before": 49.0,
+   "pct_after": 80.0,
+   "growth": 31.0,
+   "mean_before_s": "35,3",
+   "mean_after_s": "57,6"
+  }
+ },
+ "extras": {
+  "topics_total": 464,
+  "topics_mean": 16.0,
+  "topics_max": 19,
+  "complete_all": 5,
+  "corr_topics_gain": 0.56,
+  "min_gain": 11,
+  "max_gain": 30
+ }
+}
