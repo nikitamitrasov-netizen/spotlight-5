@@ -115,6 +115,116 @@
     }
   }
 
+  async function rpc(name, payload) {
+    if (!ENABLED) throw new Error('Supabase не настроен');
+    const response = await fetch(URL_BASE + '/rest/v1/rpc/' + name, {
+      method: 'POST',
+      headers: {
+        'apikey': ANON_KEY,
+        'Authorization': 'Bearer ' + ANON_KEY,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(payload)
+    });
+    if (!response.ok) {
+      let message = 'HTTP ' + response.status;
+      try { const j = await response.json(); if (j && j.message) message = j.message; } catch (e) {}
+      throw new Error(message);
+    }
+    const text = await response.text();
+    return text ? JSON.parse(text) : null;
+  }
+
+  let assignmentCache = new Map();
+  const DONE_KEY = 'sp5.assignments.done';
+
+  function doneMap() {
+    const value = readJSON(DONE_KEY, {});
+    return value && typeof value === 'object' ? value : {};
+  }
+  function isAssignmentDone(id) {
+    return !!doneMap()[classCode + ':' + id];
+  }
+  function markAssignmentDone(id) {
+    const map = doneMap();
+    map[classCode + ':' + id] = new Date().toISOString();
+    writeJSON(DONE_KEY, map);
+  }
+
+  async function getAssignments() {
+    if (!ENABLED || !classCode) return [];
+    const list = await rpc('get_assignments', { p_class_code: classCode });
+    return Array.isArray(list) ? list : [];
+  }
+
+  async function submitWriting(payload) {
+    if (!ENABLED || !classCode) throw new Error('Класс не подключён');
+    return rpc('submit_writing', {
+      p_class_code: classCode,
+      p_student_code: studentCode,
+      p_student_name: studentName || '',
+      p_module: payload.module || '',
+      p_lesson: payload.lesson || '',
+      p_body: payload.text || ''
+    });
+  }
+
+  async function renderHomework() {
+    const box = $('#homeworkBox');
+    if (!box) return;
+    if (!ENABLED || !classCode || new URLSearchParams(location.search).get('teacher') === '1') {
+      box.hidden = true;
+      return;
+    }
+    let list = [];
+    try { list = await getAssignments(); } catch (e) { box.hidden = true; return; }
+    assignmentCache = new Map(list.map(a => [a.id, a]));
+    if (!list.length) { box.hidden = true; return; }
+    box.hidden = false;
+    box.innerHTML =
+      '<div class="homework-head"><div><span class="teacher-badge">Домашнее задание</span>' +
+        '<h2>Что задано</h2><p>Сроки и темы от учителя. Отметь задание, когда закончишь.</p></div>' +
+        '<span class="homework-count">' + list.length + '</span></div>' +
+      '<div class="homework-list">' + list.map(a => {
+        const done = isAssignmentDone(a.id);
+        const due = a.due_at ? new Date(a.due_at) : null;
+        const overdue = due && due.getTime() < Date.now() && !done;
+        const dueText = due ? due.toLocaleDateString('ru-RU', { day: '2-digit', month: 'short' }) : 'без срока';
+        return '<article class="homework-card ' + (done ? 'is-done' : '') + '">' +
+          '<div class="homework-card-top"><span class="homework-kind">' + (a.kind === 'drill' ? 'Тренировка' : 'Задание') + '</span>' +
+            '<span class="homework-due ' + (overdue ? 'is-overdue' : '') + '">до ' + esc(dueText) + '</span></div>' +
+          '<b>' + esc(a.title) + '</b>' +
+          (a.module ? '<span class="homework-module">' + esc(a.module) + (a.lesson_code ? ' · ' + esc(a.lesson_code) : '') + '</span>' : '') +
+          (a.description ? '<p>' + esc(a.description) + '</p>' : '') +
+          '<div class="homework-actions">' +
+            (a.test_id || a.module ? '<button class="sp5-btn primary" type="button" data-hw-open="' + esc(a.id) + '">' + (done ? 'Открыть ещё раз' : 'Открыть') + '</button>' : '') +
+            '<button class="sp5-btn" type="button" data-hw-done="' + esc(a.id) + '"' + (done ? ' disabled' : '') + '>' + (done ? 'Выполнено' : 'Отметить выполненным') + '</button>' +
+          '</div></article>';
+      }).join('') + '</div>';
+    $$('[data-hw-open]', box).forEach(btn => btn.addEventListener('click', () => {
+      const a = assignmentCache.get(btn.dataset.hwOpen);
+      if (!a) return;
+      let mod = a.test_id ? SP5.MODULES.find(m => m.id === a.test_id || m.title === a.test_id) : null;
+      if (!mod && a.module) mod = SP5.MODULES.find(m => m.title === a.module || m.label === a.module);
+      if (mod && window.SP5UI && SP5UI.openTest) SP5UI.openTest(mod.id);
+      else if (SP5.setView) SP5.setView('map');
+    }));
+    $$('[data-hw-done]', box).forEach(btn => btn.addEventListener('click', () => {
+      const a = assignmentCache.get(btn.dataset.hwDone);
+      if (!a) return;
+      markAssignmentDone(a.id);
+      track('assignment_complete', {
+        module: a.module || '',
+        task_type: a.kind || 'homework',
+        task_id: a.id,
+        correct: true,
+        meta: { assignment_id: a.id, title: a.title, kind: a.kind }
+      });
+      toast('Задание отмечено');
+      renderHomework();
+    }));
+  }
+
   function setClassCode(value) {
     const next = normalizeCode(value);
     if (next !== classCode) {
@@ -129,6 +239,7 @@
       toast('Класс подключён: ' + classCode);
       flush();
       setTimeout(maybeAskName, 500);
+      renderHomework();
     } else {
       toast('Код класса удалён');
     }
@@ -379,6 +490,67 @@
     $('#teacherPass', body).addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
   }
 
+  function showQr(link) {
+    let qr = $('#classQrModal');
+    if (!qr) {
+      qr = document.createElement('div');
+      qr.className = 'modal';
+      qr.id = 'classQrModal';
+      qr.hidden = true;
+      qr.innerHTML = '<div class="modal-box qr-box" role="dialog" aria-modal="true">' +
+        '<div class="qr-head"><div><span class="teacher-badge">Вход в класс</span><h3>QR-код класса</h3>' +
+        '<p>Покажите на доске или отправьте в чат.</p></div>' +
+        '<button class="icon-btn" type="button" data-qr-close aria-label="Закрыть">' + (window.SP5 ? SP5.icon('x') : '×') + '</button></div>' +
+        '<img id="classQrImg" alt="QR-код для входа в класс">' +
+        '<code id="classQrLink"></code>' +
+        '<button class="sp5-btn primary" type="button" data-qr-copy>Скопировать ссылку</button></div>';
+      document.body.appendChild(qr);
+      qr.addEventListener('click', e => {
+        if (e.target === qr || e.target.closest('[data-qr-close]')) qr.hidden = true;
+      });
+      $('[data-qr-copy]', qr).addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(link); toast('Ссылка скопирована'); } catch (e) { toast('Не удалось скопировать'); }
+      });
+    }
+    $('#classQrImg', qr).src = 'https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=' + encodeURIComponent(link);
+    $('#classQrLink', qr).textContent = link;
+    qr.hidden = false;
+  }
+
+  function printParentReport(st, errors, byModule, note) {
+    const win = window.open('', '_blank', 'width=820,height=900');
+    if (!win) { toast('Разрешите всплывающие окна для PDF'); return; }
+    const tests = st.tests || [];
+    const avg = tests.length ? Math.round(tests.reduce((s, t) => s + (Number(t.total) ? Number(t.score) / Number(t.total) : 0), 0) / tests.length * 100) : null;
+    const errorRows = (errors || []).slice(0, 80).map(e => {
+      const m = e.metadata || {};
+      return '<tr><td>' + esc(e.module || '—') + '</td><td>' + esc(m.question || e.task_id || '—') + '</td>' +
+        '<td>' + esc(m.chosen || '—') + '</td><td>' + esc(m.answer || '—') + '</td></tr>';
+    }).join('');
+    const modules = Array.from((byModule || new Map()).entries()).map(([name, lessons]) =>
+      '<li><b>' + esc(name) + '</b> — ' + lessons.length + ' уроков: ' + esc(lessons.join(', ')) + '</li>').join('');
+    win.document.write('<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Отчёт для родителей</title><style>' +
+      'body{font-family:Segoe UI,Arial,sans-serif;color:#182033;padding:32px;line-height:1.5}h1{font-size:24px;margin:0 0 4px}' +
+      'h2{font-size:15px;margin:24px 0 8px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border-bottom:1px solid #dde3ee;padding:7px;text-align:left;vertical-align:top}th{font-size:10px;color:#68738c;text-transform:uppercase}' +
+      '.muted{color:#68738c;font-size:12px}.kpi{display:flex;gap:20px;margin:18px 0;padding:14px;border:1px solid #dde3ee;border-radius:10px}.kpi b{font-size:20px;display:block}.kpi span{font-size:10px;color:#68738c}' +
+      '@media print{body{padding:0}.noprint{display:none}}</style></head><body>' +
+      '<h1>Отчёт для родителей</h1><p class="muted">Spotlight 5 · 6Г · ' + new Date().toLocaleDateString('ru-RU') + '</p>' +
+      '<h2>Ученик: ' + esc(st.name || 'Без имени') + '</h2><p class="muted">Код: ' + esc(st.code) + '</p>' +
+      '<div class="kpi"><div><b>' + st.lessons.size + '</b><span>уроков завершено</span></div><div><b>' + tests.length + '</b><span>тестов</span></div>' +
+      '<div><b>' + (avg == null ? '—' : avg + '%') + '</b><span>средний результат</span></div><div><b>' + st.errors + '</b><span>ошибок</span></div></div>' +
+      '<h2>Пройденные модули</h2><ul>' + (modules || '<li>Пока нет завершённых уроков.</li>') + '</ul>' +
+      (note ? '<h2>Комментарий учителя</h2><p>' + esc(note) + '</p>' : '') +
+      '<h2>Ошибки, над которыми стоит поработать</h2>' +
+      (errorRows ? '<table><thead><tr><th>Модуль</th><th>Задание</th><th>Ответ ученика</th><th>Верно</th></tr></thead><tbody>' + errorRows + '</tbody></table>' :
+        '<p>Ошибок нет.</p>') +
+      '<p class="muted" style="margin-top:30px">Для печати: Ctrl+P / «Сохранить как PDF».</p>' +
+      '<button class="noprint" onclick="window.print()" style="padding:10px 16px;border:0;border-radius:8px;background:#4053c9;color:#fff;font-weight:700;cursor:pointer">Печать / PDF</button>' +
+      '</body></html>');
+    win.document.close();
+    win.focus();
+    setTimeout(() => { try { win.print(); } catch (e) {} }, 400);
+  }
+
   async function renderCabinet(client, session) {
     const body = $('#teacherBody', modal);
     body.innerHTML = '<div class="teacher-loading">Загружаем классы…</div>';
@@ -400,6 +572,7 @@
           '<span class="teacher-sub">' + esc(selected.code) + ' · ' + esc(session.user.email || '') + '</span></div>' +
         '<div class="teacher-top-actions">' +
           '<button class="sp5-btn" type="button" id="teacherRefresh">Обновить</button>' +
+          '<button class="sp5-btn" type="button" id="teacherQR">QR класса</button>' +
           '<button class="sp5-btn" type="button" id="teacherExcel">Скачать Excel</button>' +
           '<button class="sp5-btn" type="button" id="teacherLogout">Выйти</button>' +
         '</div>' +
@@ -416,6 +589,8 @@
         '<button class="teacher-tab is-active" type="button" data-teacher-tab="overview">Обзор</button>' +
         '<button class="teacher-tab" type="button" data-teacher-tab="students">Ученики</button>' +
         '<button class="teacher-tab" type="button" data-teacher-tab="modules">Модули</button>' +
+        '<button class="teacher-tab" type="button" data-teacher-tab="assignments">Задания</button>' +
+        '<button class="teacher-tab" type="button" data-teacher-tab="writings">Работы</button>' +
         '<button class="teacher-tab" type="button" data-teacher-tab="errors">Ошибки</button>' +
         '<button class="teacher-tab" type="button" data-teacher-tab="common">Общие ошибки</button>' +
         '<button class="teacher-tab" type="button" data-teacher-tab="events">События</button>' +
@@ -438,6 +613,7 @@
       loadReport(client, current);
     });
     $('#teacherExcel', body).addEventListener('click', exportExcel);
+    $('#teacherQR', body).addEventListener('click', () => showQr(joinLink));
     $$('[data-teacher-tab]', body).forEach(btn => btn.addEventListener('click', () => {
       teacherTab = btn.dataset.teacherTab;
       $$('[data-teacher-tab]', body).forEach(b => b.classList.toggle('is-active', b === btn));
@@ -592,7 +768,18 @@
       if (batch.length < pageSize) break;
       from += pageSize;
     }
-    teacherState = { client, cls, rows: rows };
+    let assignments = [], writings = [], notes = [];
+    try {
+      const [a, w, n] = await Promise.all([
+        client.from('assignments').select('*').eq('class_id', cls.id).order('created_at', { ascending: false }),
+        client.from('writings').select('*').eq('class_id', cls.id).order('updated_at', { ascending: false }).limit(200),
+        client.from('student_notes').select('*').eq('class_id', cls.id)
+      ]);
+      assignments = a.data || [];
+      writings = w.data || [];
+      notes = n.data || [];
+    } catch (e) {}
+    teacherState = { client, cls, rows: rows, assignments, writings, notes };
     renderTeacherReport();
   }
 
@@ -695,9 +882,11 @@
         const testRows = st.tests.slice(0, 20).map(t =>
           '<div class="teacher-recent"><b>' + esc(t.module || 'Тест') + '</b><span>' + fmtDate(t.created_at) + '</span>' +
           '<strong>' + t.score + ' / ' + t.total + '</strong></div>').join('');
+        const note = (teacherState.notes || []).find(n => n.student_code === st.code);
         host.innerHTML =
           '<div class="teacher-detail-head"><button class="sp5-btn" type="button" data-teacher-back>← Все ученики</button>' +
             '<div><h3>' + esc(st.name || 'Без имени') + '</h3><span>' + esc(st.code) + '</span></div>' +
+            '<button class="sp5-btn" type="button" data-parent-pdf style="margin-left:auto">PDF родителю</button>' +
           '</div>' +
           '<div class="teacher-kpis teacher-kpis-sm">' +
             '<div><b>' + st.lessons.size + ' <small>/ ' + TOTAL_LESSONS + '</small></b><span>уроков завершено</span></div>' +
@@ -705,6 +894,8 @@
             '<div><b>' + (avgOf(st.tests) == null ? '—' : avgOf(st.tests) + '%') + '</b><span>средний результат</span></div>' +
             '<div><b>' + st.errors + '</b><span>ошибок</span></div>' +
           '</div>' +
+          '<div class="teacher-note-editor"><label class="teacher-field">Заметка учителя<textarea id="studentNote" rows="3" placeholder="Что повторить, на что обратить внимание…">' + esc(note ? note.note : '') + '</textarea></label>' +
+            '<button class="sp5-btn" type="button" id="studentNoteSave">Сохранить заметку</button></div>' +
           '<div class="teacher-columns">' +
             '<div class="teacher-section"><div class="teacher-section-head"><h3>Ошибки</h3><span>Что выбрал и что было верно</span></div>' +
               '<div class="teacher-table-wrap"><table class="teacher-table teacher-errors-table"><thead><tr><th>Модуль</th><th>Тип</th><th>Вопрос</th><th>Ответ</th><th>Верно</th><th>Когда</th></tr></thead><tbody>' +
@@ -719,6 +910,20 @@
           teacherTab = 'students';
           selectedStudentKey = null;
           renderTeacherReport();
+        });
+        $('#studentNoteSave', host).addEventListener('click', async () => {
+          const text = $('#studentNote', host).value.trim();
+          if (!text) { toast('Заметка пустая'); return; }
+          const { error } = await teacherState.client.from('student_notes').upsert({
+            class_id: teacherState.cls.id,
+            student_code: st.code,
+            note: text
+          }, { onConflict: 'class_id,student_code' });
+          if (error) { toast('Не удалось сохранить: ' + error.message); return; }
+          toast('Заметка сохранена');
+        });
+        $('[data-parent-pdf]', host).addEventListener('click', () => {
+          printParentReport(st, myErrors, byModule, note ? note.note : '');
         });
         return;
       }
@@ -783,7 +988,9 @@
       host.innerHTML =
         '<div class="teacher-common-hero"><div><span class="teacher-badge">Общие ошибки</span>' +
           '<h3>Что чаще всего проваливает класс</h3>' +
-          '<p>Задания отсортированы по количеству ошибок. Если задание решали меньше двух раз, оно не попадает в список.</p></div>' +
+          '<p>Задания отсортированы по количеству ошибок. Если задание решали меньше двух раз, оно не попадает в список.</p>' +
+          (top.length ? '<button class="sp5-btn primary" type="button" data-create-drill style="margin-top:9px">Создать тренировку по главной ошибке</button>' : '') +
+          '</div>' +
           '<div class="teacher-common-number"><b>' + common.length + '</b><span>проблемных заданий</span></div></div>' +
         (top.length ? '<div class="teacher-common-top">' + top.map((item, index) =>
           '<div class="teacher-common-card"><span>#' + (index + 1) + '</span><b>' + esc(item.question) + '</b>' +
@@ -793,6 +1000,98 @@
         '<div class="teacher-table-wrap"><table class="teacher-table teacher-errors-table"><thead><tr><th>#</th><th>Задание</th><th>Ошибки / попытки</th><th>% ошибок</th><th>Ученики</th><th>Чаще выбирали</th><th>Верный ответ</th></tr></thead><tbody>' +
         (rowsHtml || '<tr><td colspan="7">Ошибок нет.</td></tr>') + '</tbody></table></div></div>' +
         '<div class="teacher-note">«Ошибки / попытки» — сколько раз ошиблись из всех попыток ответить. «Ученики» — сколько разных учеников ошиблись.</div>';
+      const drillBtn = $('[data-create-drill]', host);
+      if (drillBtn && top.length) drillBtn.addEventListener('click', async () => {
+        const item = top[0];
+        const mod = (SP5.MODULES || []).find(m => m.title === item.module);
+        const due = new Date();
+        due.setDate(due.getDate() + 3);
+        const { error } = await teacherState.client.from('assignments').insert({
+          class_id: teacherState.cls.id,
+          title: 'Тренировка: ' + (item.module || 'ошибки'),
+          description: 'Отработка задания: ' + item.question,
+          kind: 'drill',
+          module: item.module,
+          test_id: mod ? mod.id : null,
+          due_at: due.toISOString()
+        });
+        if (error) { toast('Не удалось создать тренировку: ' + error.message); return; }
+        toast('Тренировка создана');
+        teacherTab = 'assignments';
+        loadReport(teacherState.client, teacherState.cls);
+      });
+      return;
+    }
+
+    if (teacherTab === 'assignments') {
+      const done = new Map();
+      rows.forEach(e => {
+        if (e.event_type !== 'assignment_complete') return;
+        const id = (e.metadata && e.metadata.assignment_id) || e.task_id;
+        if (!id) return;
+        if (!done.has(id)) done.set(id, new Set());
+        done.get(id).add(e.student_code || '');
+      });
+      const assignments = teacherState.assignments || [];
+      const moduleOptions = (SP5.MODULES || []).filter(m => m.kind !== 'start' && m.kind !== 'exam')
+        .map(m => '<option value="' + esc(m.id) + '" data-title="' + esc(m.title) + '">' + esc(m.label + ' · ' + m.title) + '</option>').join('');
+      const today = new Date();
+      today.setDate(today.getDate() + 7);
+      const dueDefault = today.toISOString().slice(0, 10);
+      host.innerHTML =
+        '<div class="teacher-section"><div class="teacher-section-head"><h3>Новое задание</h3><span>Появится у учеников на главной</span></div>' +
+          '<div class="teacher-assign-form">' +
+            '<label class="teacher-field">Название<input id="assignTitle" placeholder="Повторить модуль 1"></label>' +
+            '<label class="teacher-field">Модуль<select id="assignModule">' + moduleOptions + '</select></label>' +
+            '<label class="teacher-field">Срок<input id="assignDue" type="date" value="' + dueDefault + '"></label>' +
+            '<label class="teacher-field">Тип<select id="assignKind"><option value="homework">Домашнее</option><option value="drill">Тренировка</option></select></label>' +
+            '<button class="sp5-btn primary" type="button" id="assignCreate">Создать задание</button>' +
+          '</div></div>' +
+        '<div class="teacher-section"><div class="teacher-section-head"><h3>Выданные задания</h3><span>Кто уже отметил</span></div>' +
+          '<div class="teacher-table-wrap"><table class="teacher-table"><thead><tr><th>Задание</th><th>Модуль</th><th>Срок</th><th>Сделали</th><th>Статус</th></tr></thead><tbody>' +
+          (assignments.length ? assignments.map(a => {
+            const d = done.get(a.id) || new Set();
+            const over = a.due_at && new Date(a.due_at).getTime() < Date.now();
+            return '<tr><td><b>' + esc(a.title) + '</b></td><td>' + esc(a.module || '—') + '</td>' +
+              '<td>' + (a.due_at ? fmtDate(a.due_at).slice(0, 5) : '—') + '</td>' +
+              '<td>' + d.size + ' / ' + students.size + '</td>' +
+              '<td class="' + (over ? 'is-bad' : '') + '">' + (over ? 'срок прошёл' : 'активно') + '</td></tr>';
+          }).join('') : '<tr><td colspan="5">Заданий пока нет.</td></tr>') + '</tbody></table></div></div>' +
+        '<div class="teacher-note">Ученик видит задание на главной странице и отмечает его выполненным. Для теста кнопка «Открыть» запускает тест модуля.</div>';
+      const create = async () => {
+        const title = $('#assignTitle', host).value.trim();
+        const select = $('#assignModule', host);
+        const moduleId = select.value;
+        const moduleTitle = select.options[select.selectedIndex] && select.options[select.selectedIndex].dataset.title;
+        const due = $('#assignDue', host).value;
+        const kind = $('#assignKind', host).value;
+        if (!title) { toast('Введите название задания'); return; }
+        const { error } = await teacherState.client.from('assignments').insert({
+          class_id: teacherState.cls.id,
+          title,
+          module: moduleTitle,
+          test_id: moduleId,
+          due_at: due ? new Date(due + 'T23:59:00').toISOString() : null,
+          kind
+        });
+        if (error) { toast('Не удалось создать: ' + error.message); return; }
+        toast('Задание создано');
+        loadReport(teacherState.client, teacherState.cls);
+      };
+      $('#assignCreate', host).addEventListener('click', create);
+      return;
+    }
+
+    if (teacherTab === 'writings') {
+      const writings = teacherState.writings || [];
+      host.innerHTML = '<div class="teacher-section"><div class="teacher-section-head"><h3>Письменные работы</h3><span>То, что ученики отправили учителю</span></div>' +
+        '<div class="teacher-writings">' +
+        (writings.length ? writings.map(w =>
+          '<details class="teacher-writing"><summary><b>' + esc(w.student_name || w.student_code) + '</b>' +
+            '<span>' + esc(w.module || '—') + (w.lesson_code ? ' · ' + esc(w.lesson_code) : '') + ' · ' + fmtDate(w.updated_at) + '</span></summary>' +
+            '<pre>' + esc(w.body) + '</pre></details>'
+        ).join('') : '<div class="teacher-empty"><b>Пока нет работ</b><span>Ученик отправит мини-письмо из урока Writing.</span></div>') +
+        '</div></div>';
       return;
     }
 
@@ -846,7 +1145,36 @@
         '</div><button class="sp5-btn" type="button" data-open-common>Все общие ошибки →</button></div>'
       : '';
 
+    const skillRows = [
+      ['vocab', 'Лексика'], ['grammar', 'Грамматика'], ['reading', 'Чтение'], ['word', 'Слова']
+    ].map(([key, label]) => {
+      const c = cats.get(key);
+      const value = c && c.total ? Math.round(c.ok / c.total * 100) : null;
+      return '<div class="teacher-skill"><span>' + label + '</span><div><i style="width:' + (value || 0) + '%"></i></div><b>' + (value == null ? '—' : value + '%') + '</b></div>';
+    }).join('');
+    const now = Date.now();
+    const weekRows = [];
+    for (let i = 5; i >= 0; i--) {
+      const end = now - i * 7 * 86400000;
+      const start = end - 7 * 86400000;
+      const inWeek = tests.filter(t => {
+        const time = new Date(t.created_at).getTime();
+        return time >= start && time < end;
+      });
+      weekRows.push({
+        label: i === 0 ? 'сейчас' : '−' + i + ' нед.',
+        value: avgOf(inWeek),
+        count: inWeek.length
+      });
+    }
+    const weekHtml = weekRows.map(w =>
+      '<div class="teacher-week"><i style="height:' + Math.max(3, w.value || 3) + '%"></i><span>' + w.label + '</span><b>' + (w.value == null ? '—' : w.value + '%') + '</b></div>'
+    ).join('');
     host.innerHTML = kpis + commonStrip +
+      '<div class="teacher-insights">' +
+        '<div class="teacher-insight"><div class="teacher-section-head"><h3>Навыки класса</h3><span>Где сильнее, где слабее</span></div><div class="teacher-skills">' + skillRows + '</div></div>' +
+        '<div class="teacher-insight"><div class="teacher-section-head"><h3>Динамика</h3><span>Средний балл по неделям</span></div><div class="teacher-weeks">' + weekHtml + '</div></div>' +
+      '</div>' +
       '<div class="teacher-columns">' +
         '<div class="teacher-section"><div class="teacher-section-head"><h3>Модули</h3><span>Средний балл тестов</span></div>' +
           '<div class="teacher-table-wrap"><table class="teacher-table"><thead><tr><th>Модуль</th><th>Уч.</th><th>Уроки</th><th>Тесты</th><th>Средний</th></tr></thead><tbody>' +
@@ -1046,6 +1374,8 @@
   };
 
   $$('[data-open-teacher]').forEach(btn => btn.addEventListener('click', openTeacher));
+  document.addEventListener('sp5:test-done', () => renderHomework());
+  setTimeout(renderHomework, 1800);
 
   window.addEventListener('online', flush);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });

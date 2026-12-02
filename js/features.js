@@ -328,7 +328,11 @@
         '<button class="sp5-btn" type="button" data-teacher>' + icon('grid') + 'Кабинет учителя</button>' +
         '<button class="sp5-btn" type="button" data-join-class>' + icon('check') + 'Подключить класс</button>' +
         '<button class="sp5-btn" type="button" data-student-name>' + icon('user') + 'Имя для учителя</button>' +
-        '<button class="sp5-btn" type="button" data-route>' + icon('sparkles') + '5 минут</button>' +
+        '<button class="sp5-btn" type="button" data-route>' + icon('sparkles') + 'Мой маршрут</button>' +
+        '<button class="sp5-btn" type="button" data-flashcards>' + icon('book') + 'Карточки слов</button>' +
+        '<button class="sp5-btn" type="button" data-mistakes>' + icon('target') + 'Тетрадь ошибок</button>' +
+        '<button class="sp5-btn" type="button" data-achievements>' + icon('sparkles') + 'Достижения</button>' +
+        '<button class="sp5-btn" type="button" data-certificate>' + icon('book') + 'Сертификат</button>' +
         '<button class="sp5-btn" type="button" data-game>' + icon('grid') + 'Игра 2 минуты</button>' +
         '<button class="sp5-btn" type="button" data-speaking>' + icon('mic') + 'Говорение</button>' +
         '<button class="sp5-btn" type="button" data-export>' + icon('download') + 'Экспорт CSV</button>' +
@@ -402,6 +406,14 @@
     if (studentNameBtn) studentNameBtn.addEventListener('click', () => {
       if (window.SP5_ANALYTICS && SP5_ANALYTICS.askStudentName) SP5_ANALYTICS.askStudentName();
     });
+    const flashBtn = $('[data-flashcards]', body);
+    if (flashBtn) flashBtn.addEventListener('click', () => { closeModal(dashModal); openFlashcards(); });
+    const mistakeBtn = $('[data-mistakes]', body);
+    if (mistakeBtn) mistakeBtn.addEventListener('click', () => { closeModal(dashModal); openMistakeBook(); });
+    const achBtn = $('[data-achievements]', body);
+    if (achBtn) achBtn.addEventListener('click', () => { closeModal(dashModal); openAchievements(); });
+    const certBtn = $('[data-certificate]', body);
+    if (certBtn) certBtn.addEventListener('click', () => { closeModal(dashModal); openCertificate(); });
     const speakBtn = $('[data-speaking]', body);
     if (speakBtn) speakBtn.addEventListener('click', () => {
       closeModal(dashModal);
@@ -429,6 +441,164 @@
     if (resetBtn) resetBtn.addEventListener('click', resetProgress);
   }
 
+  let flashWords = [];
+  let flashIndex = 0;
+  let flashShown = false;
+
+  function flashDeck(custom) {
+    if (custom && custom.length) return custom;
+    const seen = new Set();
+    const all = [];
+    (SP5.MODULES || []).forEach(m => {
+      (SP5.moduleWords(m) || []).forEach(w => {
+        if (!w || !w[0] || !w[1]) return;
+        const key = String(w[0]).toLowerCase();
+        if (seen.has(key)) return;
+        seen.add(key);
+        all.push({ en: w[0], ru: w[1], mod: m.title });
+      });
+    });
+    return shuffle(all).slice(0, 12);
+  }
+
+  function openFlashcards(custom) {
+    flashWords = flashDeck(custom);
+    flashIndex = 0;
+    flashShown = false;
+    renderFlashcards();
+    openModal(flashModal);
+  }
+
+  const flashModal = makeModal('flashModal',
+    '<div class="modal-box" style="width:min(460px,100%)" role="dialog" aria-modal="true">' +
+      '<div class="sp5-head"><div><p class="eyebrow">Карточки слов</p><h2>Повтори лексику</h2>' +
+      '<p>Сначала вспомни перевод, потом проверь себя.</p></div>' +
+      '<button class="icon-btn" type="button" data-close-modal aria-label="Закрыть">' + icon('x') + '</button></div>' +
+      '<div class="sp5-body" id="flashBody"></div></div>'
+  );
+
+  function renderFlashcards() {
+    const body = $('#flashBody', flashModal);
+    if (!body) return;
+    if (!flashWords.length) {
+      body.innerHTML = '<div class="teacher-empty"><b>Пока нет слов</b><span>Открой уроки, чтобы собрать словарь.</span></div>';
+      return;
+    }
+    if (flashIndex >= flashWords.length) {
+      const known = readJSON('sp5.flashKnown', []).length;
+      body.innerHTML = '<div class="flash-body"><div class="flash-word">Готово!</div>' +
+        '<p class="flash-hint">Карточки пройдены. Всего слов в личном словаре: ' + known + '.</p>' +
+        '<div class="sp5-actions" style="justify-content:center"><button class="sp5-btn primary" type="button" id="flashAgain">Ещё 12</button>' +
+        '<button class="sp5-btn" type="button" data-close-modal>Закрыть</button></div></div>';
+      $('#flashAgain', body).addEventListener('click', () => openFlashcards());
+      return;
+    }
+    const w = flashWords[flashIndex];
+    body.innerHTML = '<div class="flash-body"><div class="flash-word">' + esc(w.en) + '</div>' +
+      '<div class="flash-translation">' + (flashShown ? esc(w.ru) : '') + '</div>' +
+      (flashShown ? '' : '<button class="sp5-btn" type="button" id="flashShow">Показать перевод</button>') +
+      '<div class="flash-actions">' +
+        '<button class="sp5-btn" type="button" id="flashAgainCard">Повторить</button>' +
+        '<button class="sp5-btn primary" type="button" id="flashKnow">Знаю</button>' +
+      '</div><div class="flash-progress">' + (flashIndex + 1) + ' / ' + flashWords.length + '</div></div>';
+    $('#flashShow', body)?.addEventListener('click', () => { flashShown = true; renderFlashcards(); });
+    $('#flashKnow', body).addEventListener('click', () => {
+      const known = readJSON('sp5.flashKnown', []);
+      if (!known.includes(w.en)) known.push(w.en);
+      writeJSON('sp5.flashKnown', known.length > 500 ? known.slice(-500) : known);
+      flashIndex++;
+      flashShown = false;
+      renderFlashcards();
+    });
+    $('#flashAgainCard', body).addEventListener('click', () => {
+      flashIndex++;
+      flashShown = false;
+      renderFlashcards();
+    });
+  }
+
+  function openMistakeBook() {
+    const list = SP5.readMistakes() || [];
+    const body = '<div class="sp5-head"><div><p class="eyebrow">Личный словарь</p><h2>Тетрадь ошибок</h2>' +
+      '<p>Слова, в которых ты ошибался. Их можно повторить карточками.</p></div>' +
+      '<button class="icon-btn" type="button" data-close-modal aria-label="Закрыть">' + icon('x') + '</button></div>' +
+      '<div class="sp5-body">' +
+        (list.length ? '<div class="teacher-table-wrap"><table class="teacher-table"><thead><tr><th>Слово</th><th>Перевод</th><th>Модуль</th></tr></thead><tbody>' +
+          list.slice().reverse().map(x => '<tr><td><b>' + esc(x.en) + '</b></td><td>' + esc(x.ru || '—') + '</td><td>' + esc(x.mod || '—') + '</td></tr>').join('') +
+          '</tbody></table></div>' : '<div class="teacher-empty"><b>Пока пусто</b><span>Ошибки из тестов будут попадать сюда автоматически.</span></div>') +
+        '<div class="sp5-actions" style="margin-top:12px">' +
+          (list.length ? '<button class="sp5-btn primary" type="button" id="mistakeFlash">Повторить карточками</button>' : '') +
+          '<button class="sp5-btn" type="button" data-close-modal>Закрыть</button></div>' +
+      '</div>';
+    const m = makeModal('mistakeModal', '<div class="modal-box sp5-box" role="dialog" aria-modal="true">' + body + '</div>');
+    openModal(m);
+    const btn = $('#mistakeFlash', m);
+    if (btn) btn.addEventListener('click', () => {
+      closeModal(m);
+      openFlashcards(list.map(x => ({ en: x.en, ru: x.ru || '—', mod: x.mod || '' })));
+    });
+  }
+
+  function openAchievements() {
+    const progress = readJSON('sp5.progress', []);
+    const tests = readJSON('sp5.tests', []);
+    const mistakes = SP5.readMistakes() || [];
+    const avg = tests.length ? Math.round(tests.reduce((s, t) => s + (t.total ? t.score / t.total : 0), 0) / tests.length * 100) : 0;
+    const badges = [
+      { id: 'first', title: 'Первый шаг', desc: 'Открыт первый урок', on: progress.length >= 1 },
+      { id: 'ten', title: '10 уроков', desc: 'Десять уроков изучено', on: progress.length >= 10 },
+      { id: 'twentyfive', title: '25 уроков', desc: 'Четверть пути', on: progress.length >= 25 },
+      { id: 'fifty', title: '50 уроков', desc: 'Больше половины', on: progress.length >= 50 },
+      { id: 'test1', title: 'Первый тест', desc: 'Пройден первый тест', on: tests.length >= 1 },
+      { id: 'test5', title: '5 тестов', desc: 'Пять тестов пройдено', on: tests.length >= 5 },
+      { id: 'test10', title: '10 тестов', desc: 'Десять тестов', on: tests.length >= 10 },
+      { id: 'good', title: '80%+', desc: 'Средний результат выше 80%', on: tests.length >= 3 && avg >= 80 },
+      { id: 'mistakes', title: 'Работа над ошибками', desc: 'Тетрадь ошибок не пустая', on: mistakes.length > 0 }
+    ];
+    const on = badges.filter(b => b.on).length;
+    const m = makeModal('achievementsModal',
+      '<div class="modal-box sp5-box" role="dialog" aria-modal="true">' +
+        '<div class="sp5-head"><div><p class="eyebrow">Личные достижения</p><h2>Мои успехи</h2>' +
+        '<p>Открыто ' + on + ' из ' + badges.length + '. Это личный прогресс, без рейтинга класса.</p></div>' +
+        '<button class="icon-btn" type="button" data-close-modal aria-label="Закрыть">' + icon('x') + '</button></div>' +
+        '<div class="sp5-body"><div class="ach-grid">' + badges.map(b =>
+          '<div class="ach-card ' + (b.on ? 'is-on' : '') + '"><b>' + (b.on ? '✓ ' : '') + b.title + '</b><span>' + b.desc + '</span></div>'
+        ).join('') + '</div></div>' +
+      '</div>'
+    );
+    openModal(m);
+  }
+
+  function openCertificate() {
+    const name = String(readJSON('sp5.student', '') || '').trim() || 'Ученик';
+    const progress = readJSON('sp5.progress', []);
+    const tests = readJSON('sp5.tests', []);
+    const avg = tests.length ? Math.round(tests.reduce((s, t) => s + (t.total ? t.score / t.total : 0), 0) / tests.length * 100) : null;
+    const win = window.open('', '_blank', 'width=900,height=640');
+    if (!win) { SP5.toast('Разрешите всплывающие окна'); return; }
+    win.document.write('<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Сертификат Spotlight 5</title>' +
+      '<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#eef1f7;font-family:Segoe UI,Arial,sans-serif;color:#182033}' +
+      '.cert{width:760px;min-height:500px;background:#fff;border:14px solid #4053c9;border-radius:6px;padding:50px;text-align:center;box-sizing:border-box}' +
+      'h1{font-size:16px;letter-spacing:.18em;text-transform:uppercase;color:#68738c;margin:0 0 24px}h2{font-size:42px;margin:0 0 18px;letter-spacing:.04em}' +
+      '.name{font-size:30px;font-weight:700;margin:18px 0;color:#4053c9;border-bottom:1px solid #ccd3e2;padding-bottom:12px}' +
+      '.lead{font-size:15px;line-height:1.6;color:#4b566f}.stats{display:flex;justify-content:center;gap:38px;margin:28px 0}.stats b{display:block;font-size:24px}.stats span{font-size:10px;color:#68738c;text-transform:uppercase;letter-spacing:.06em}' +
+      '.sign{display:flex;justify-content:space-between;margin-top:46px;font-size:12px;color:#68738c}.sign span{border-top:1px solid #ccd3e2;padding-top:7px;width:180px}' +
+      '@media print{body{background:#fff}.cert{box-shadow:none}}</style></head><body><div class="cert">' +
+      '<h1>Spotlight 5 · английский язык</h1><h2>Сертификат</h2>' +
+      '<p class="lead">Настоящим подтверждается, что</p><div class="name">' + esc(name) + '</div>' +
+      '<p class="lead">успешно прошёл(ла) курс английского языка 5 класса<br>в интерактивной карте Spotlight 5.</p>' +
+      '<div class="stats"><div><b>' + progress.length + '</b><span>уроков изучено</span></div>' +
+      '<div><b>' + tests.length + '</b><span>тестов</span></div>' +
+      '<div><b>' + (avg == null ? '—' : avg + '%') + '</b><span>средний балл</span></div></div>' +
+      '<p class="lead">' + new Date().toLocaleDateString('ru-RU') + '</p>' +
+      '<div class="sign"><span>Учитель</span><span>Ученик</span></div></div>' +
+      '<button onclick="window.print()" style="position:fixed;bottom:20px;right:20px;padding:10px 16px;border:0;border-radius:8px;background:#4053c9;color:#fff;font-weight:700;cursor:pointer">Печать / PDF</button>' +
+      '</body></html>');
+    win.document.close();
+    win.focus();
+    setTimeout(() => { try { win.print(); } catch (e) {} }, 400);
+  }
+
   function openDashboardTestPicker() {
     // Small native picker: use a prompt-free panel with module buttons.
     const m = makeModal('pickTestModal',
@@ -441,14 +611,16 @@
     const body = $('#pickTestBody', m);
     body.innerHTML = '<button class="sp5-btn primary" type="button" data-final-test style="width:100%;margin-bottom:12px">' +
       icon('target') + 'Итоговый тест за 5 класс · 50 вопросов</button>' +
+      '<label class="exam-toggle"><input type="checkbox" id="pickExam"><span><b>Режим экзамена</b><em>Без показа правильного ответа до конца теста</em></span></label>' +
       '<div class="read-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">' +
       SP5.MODULES.map(mod => '<button class="read-card" type="button" data-pick-test="' + mod.id + '" style="--mc:' + mod.color + ';min-height:96px">' +
         '<span class="rc-mod">' + esc(mod.label) + '</span><h3>' + esc(mod.title) + '</h3>' +
         '<span class="rc-meta"><span>' + SP5.moduleLeaves(mod).length + ' тем</span><span class="rc-go">Тест ' + icon('arrow-right') + '</span></span>' +
       '</button>').join('') + '</div>';
     $$('[data-pick-test]', body).forEach(b => b.addEventListener('click', () => {
+      const exam = $('#pickExam', body) && $('#pickExam', body).checked;
       closeModal(m);
-      openTest(b.dataset.pickTest);
+      openTest(b.dataset.pickTest, exam);
     }));
     const finalBtn = $('[data-final-test]', body);
     if (finalBtn) finalBtn.addEventListener('click', () => {
@@ -693,9 +865,9 @@
     const qs = buildFinalTest();
     if (!qs.length) { SP5.toast('Итоговый тест пока не собран'); return; }
     state.test = {
-      mod: exam, qs: qs, i: 0, score: 0, answered: false, wrong: 0, cats: {}, final: true
+      mod: exam, qs: qs, i: 0, score: 0, answered: false, wrong: 0, cats: {}, final: true, exam: true, answers: []
     };
-    track('test_start', { module: 'Exam prep', task_type: 'test', meta: { final: true, total: qs.length } });
+    track('test_start', { module: 'Exam prep', task_type: 'test', meta: { final: true, total: qs.length, exam: true } });
     closeAllSp5();
     renderTest();
     openModal(testModal);
@@ -707,13 +879,13 @@
     '</div>'
   );
 
-  function openTest(modId) {
+  function openTest(modId, exam) {
     const mod = SP5.NODES.get(modId);
     if (!mod) return;
     const qs = buildTest(mod);
     if (!qs.length) { SP5.toast('Для этого модуля пока нет вопросов'); return; }
-    state.test = { mod: mod, qs: qs, i: 0, score: 0, answered: false, wrong: 0, cats: {}, final: false };
-    track('test_start', { module: mod.title, task_type: 'test', meta: { final: false, total: qs.length } });
+    state.test = { mod: mod, qs: qs, i: 0, score: 0, answered: false, wrong: 0, cats: {}, final: false, exam: !!exam, answers: [] };
+    track('test_start', { module: mod.title, task_type: 'test', meta: { final: false, total: qs.length, exam: !!exam } });
     closeAllSp5();
     renderTest();
     openModal(testModal);
@@ -730,7 +902,7 @@
     body.innerHTML =
       '<div class="sp5-head"><div><p class="eyebrow">' + esc(eyebrow) + '</p>' +
       '<h2 id="testTitle">' + esc(testName) + '</h2>' +
-      '<p>Вопрос ' + (s.i + 1) + ' из ' + s.qs.length + ' · ' + esc(catLabel(q.cat)) + '</p></div>' +
+      '<p>Вопрос ' + (s.i + 1) + ' из ' + s.qs.length + ' · ' + esc(catLabel(q.cat)) + (s.exam ? ' · <b>режим экзамена</b>' : '') + '</p></div>' +
       '<button class="icon-btn" type="button" data-close-modal aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="sp5-body">' +
         '<div class="test-progress"><i style="width:' + pct + '%"></i></div>' +
@@ -757,10 +929,7 @@
     const q = s.qs[s.i];
     s.answered = true;
     const opts = $$('#testOptions [data-opt]');
-    opts.forEach((b, i) => {
-      b.disabled = true;
-      if (i === q.correct) b.classList.add('is-correct');
-    });
+    opts.forEach(b => { b.disabled = true; });
     const ok = chosen === q.correct;
     const cat = q.cat || 'other';
     track('test_answer', {
@@ -777,8 +946,8 @@
     });
     if (!s.cats[cat]) s.cats[cat] = { ok: 0, total: 0 };
     s.cats[cat].total++;
+    if (s.answers) s.answers.push({ q: q, chosen: chosen, ok: ok });
     if (!ok) {
-      opts[chosen].classList.add('is-wrong');
       s.wrong++;
       if (q.word) SP5.addMistake(q.word[0], q.word[1], s.mod.title);
     } else {
@@ -786,8 +955,15 @@
       s.cats[cat].ok++;
     }
     const ex = $('#testExplain');
-    ex.innerHTML = '<div class="test-explain"><b>' + (ok ? 'Верно!' : 'Пока неверно.') + '</b> ' +
-      (q.explain || ('Правильный ответ: ' + esc(q.options[q.correct]))) + '</div>';
+    if (s.exam) {
+      if (opts[chosen]) opts[chosen].classList.add('is-picked');
+      ex.innerHTML = '<div class="test-explain"><b>Ответ принят.</b> Правильный ответ покажем в конце теста.</div>';
+    } else {
+      if (opts[q.correct]) opts[q.correct].classList.add('is-correct');
+      if (!ok && opts[chosen]) opts[chosen].classList.add('is-wrong');
+      ex.innerHTML = '<div class="test-explain"><b>' + (ok ? 'Верно!' : 'Пока неверно.') + '</b> ' +
+        (q.explain || ('Правильный ответ: ' + esc(q.options[q.correct]))) + '</div>';
+    }
     const next = $('[data-next-q]');
     if (next) { next.disabled = false; next.focus(); }
   }
@@ -1778,15 +1954,14 @@
       '<p>' + esc(sub) + '</p>' +
       '<div class="mh-next-actions">' +
         '<button class="mh-next-primary" type="button" data-next-continue>' + (last ? 'Продолжить' : 'Начать 5 минут') + '</button>' +
-        '<button class="mh-next-secondary" type="button" data-next-route>' + (last ? 'Маршрут 5 минут' : 'Открыть карту') + '</button>' +
+        '<button class="mh-next-secondary" type="button" data-next-route>Мой маршрут</button>' +
       '</div>';
     $('[data-next-continue]', hero).addEventListener('click', () => {
       if (last) SP5.openLeaf(last.id, { scroll: last.scroll });
       else openRoute();
     });
     $('[data-next-route]', hero).addEventListener('click', () => {
-      if (last) openRoute();
-      else if (SP5.setView) SP5.setView('map');
+      openRoute();
     });
   }
 

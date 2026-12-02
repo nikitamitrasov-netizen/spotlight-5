@@ -1594,8 +1594,9 @@
           (b.prompt ? '<p class="task-intro">' + esc(b.prompt) + '</p>' : '') +
           '<textarea class="write-input" data-write-input rows="4" placeholder="Напиши здесь 3–4 предложения…" aria-label="Мини-письмо">' + esc(draft) + '</textarea>' +
           '<div class="write-actions"><button class="write-model-btn" type="button" data-write-model>Показать образец</button>' +
+          '<button class="write-send-btn" type="button" data-write-submit>Отправить учителю</button>' +
           '<span class="write-count">' + count + '</span>' +
-          '<span class="write-note">Сначала напиши сам, потом сравни с образцом.</span></div>' +
+          '<span class="write-note" data-write-status>Сначала напиши сам, потом сравни с образцом.</span></div>' +
           '<div class="write-model" hidden><span class="lbl">Образец</span>' + (b.model || '') + '</div>' +
         '</section>';
       }
@@ -2186,6 +2187,32 @@
 
       const gapCheck = e.target.closest('[data-gap-check]');
       if (gapCheck) { checkGap(gapCheck); return; }
+
+      const writeSubmit = e.target.closest('[data-write-submit]');
+      if (writeSubmit) {
+        const block = writeSubmit.closest('[data-write-key]');
+        const input = block && block.querySelector('[data-write-input]');
+        const text = input ? input.value.trim() : '';
+        if (!block || !text) { toast('Сначала напиши текст'); return; }
+        if (!window.SP5_ANALYTICS || !SP5_ANALYTICS.submitWriting) { toast('Кабинет учителя не подключён'); return; }
+        writeSubmit.disabled = true;
+        writeSubmit.textContent = 'Отправляем…';
+        SP5_ANALYTICS.submitWriting({
+          module: block.dataset.writeModule || '',
+          lesson: block.dataset.writeCode || '',
+          text: text
+        }).then(() => {
+          writeSubmit.textContent = 'Отправлено';
+          const status = block.querySelector('[data-write-status]');
+          if (status) status.textContent = 'Работа отправлена учителю.';
+          toast('Работа отправлена учителю');
+        }).catch(err => {
+          writeSubmit.disabled = false;
+          writeSubmit.textContent = 'Отправить учителю';
+          toast('Не удалось отправить: ' + (err.message || err));
+        });
+        return;
+      }
 
       const writeModel = e.target.closest('[data-write-model]');
       if (writeModel) {
