@@ -33,6 +33,7 @@
     panelLeafId: null,
     panelLesson: null,
     lessonCode: null,
+    view: STORE.get('sp5.view', 'grid'),
     panelOpen: false,
     cardsOpen: false,
     progress: new Set(STORE.get('sp5.progress', [])),
@@ -713,20 +714,45 @@
       b.className = 'mh-card';
       b.dataset.mh = m.id;
       applyColor(b, m.color);
+      const lessonCount = (LESSONS.get(m.id) || []).length;
+      const meta = m.kind === 'exam'
+        ? 'Итоговый тест · ' + m.count + ' тем'
+        : lessonCount + ' ' + (lessonCount === 1 ? 'урок' : lessonCount < 5 ? 'урока' : 'уроков') + ' · ' + m.count + ' тем';
       b.innerHTML =
         '<span class="mh-num">' + esc(m.badge) + '</span>' +
         '<span class="mh-icon">' + m.icon + '</span>' +
         '<span class="mh-title">' + esc(m.title) + '</span>' +
         '<span class="mh-ru">' + esc(m.ru) + '</span>' +
-        '<span class="mh-meta">' + m.count + ' тем</span>' +
+        '<span class="mh-meta">' + meta + '</span>' +
         '<i class="mh-bar"></i>';
+      b.setAttribute('aria-label', m.label + ': ' + m.title + ' — ' + m.ru + ', ' + lessonCount + ' уроков, ' + m.count + ' тем');
       grid.appendChild(b);
     });
   }
 
   function updateMobileHome() {
-    const show = window.innerWidth < 820 && !state.focusId;
+    const mobile = window.innerWidth < 820;
+    const show = !state.focusId && (mobile || state.view === 'grid');
     document.body.classList.toggle('is-mobile-home', show);
+    updateViewButton();
+  }
+
+  function updateViewButton() {
+    const btn = $('#viewBtn');
+    if (!btn) return;
+    const label = btn.querySelector('span');
+    const grid = state.view !== 'grid';
+    if (label) label.textContent = grid ? 'Сетка' : 'Карта';
+    btn.setAttribute('aria-label', grid ? 'Показать сетку модулей' : 'Показать карту');
+    btn.setAttribute('aria-pressed', state.view === 'grid' ? 'true' : 'false');
+  }
+
+  function setView(view) {
+    state.view = view === 'map' ? 'map' : 'grid';
+    STORE.set('sp5.view', state.view);
+    if (state.focusId) applyFocus(null);
+    else updateMobileHome();
+    updateViewButton();
   }
 
   function buildDock() {
@@ -2070,6 +2096,11 @@
       applyTheme(next);
     });
 
+    const viewBtn = $('#viewBtn');
+    if (viewBtn) viewBtn.addEventListener('click', () => {
+      setView(state.view === 'grid' ? 'map' : 'grid');
+    });
+
     $('#helpBtn').addEventListener('click', openHelp);
     $('#progressBtn').addEventListener('click', () => {
       if (window.SP5UI && window.SP5UI.openDashboard) { window.SP5UI.openDashboard(); return; }
@@ -2093,7 +2124,11 @@
     if (mhGrid) {
       mhGrid.addEventListener('click', e => {
         const b = e.target.closest('[data-mh]');
-        if (b) applyFocus(b.dataset.mh);
+        if (!b) return;
+        state.view = 'map';
+        STORE.set('sp5.view', 'map');
+        updateViewButton();
+        applyFocus(b.dataset.mh);
       });
     }
 
@@ -2551,6 +2586,13 @@
 
     const params = new URLSearchParams(window.location.search);
     if (params.get('theme') === 'light' || params.get('theme') === 'dark') applyTheme(params.get('theme'));
+    const startView = params.get('view');
+    if (startView === 'grid' || startView === 'map') {
+      state.view = startView;
+      STORE.set('sp5.view', startView);
+      updateViewButton();
+      updateMobileHome();
+    }
     const startFocus = params.get('focus');
     const startLeaf = params.get('leaf');
     const startCards = params.get('cards');
