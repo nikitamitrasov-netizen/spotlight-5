@@ -11,6 +11,7 @@
   const STUDENT_KEY = 'sp5.studentCode';
   const NAME_KEY = 'sp5.analytics.name';
   const NAME_SKIP_KEY = 'sp5.analytics.nameSkipped';
+  const CLASS_SKIP_KEY = 'sp5.analytics.classSkipped';
   const $ = (sel, el) => (el || document).querySelector(sel);
   const $$ = (sel, el) => Array.from((el || document).querySelectorAll(sel));
   const esc = (value) => String(value == null ? '' : value)
@@ -52,6 +53,7 @@
 
   let studentName = String(readJSON(NAME_KEY, '') || '').trim().slice(0, 60);
   let nameSkipped = !!readJSON(NAME_SKIP_KEY, false);
+  let classSkipped = !!readJSON(CLASS_SKIP_KEY, false);
 
   let queue = readJSON(QUEUE_KEY, []);
   if (!Array.isArray(queue)) queue = [];
@@ -120,6 +122,8 @@
       persistQueue();
     }
     classCode = next;
+    classSkipped = false;
+    writeJSON(CLASS_SKIP_KEY, false);
     writeJSON(CLASS_KEY, classCode);
     if (classCode) {
       toast('Класс подключён: ' + classCode);
@@ -130,10 +134,67 @@
     }
   }
 
+  let classModal = null;
+
+  function ensureClassModal() {
+    if (classModal) return classModal;
+    classModal = document.createElement('div');
+    classModal.className = 'modal';
+    classModal.id = 'joinClassModal';
+    classModal.hidden = true;
+    classModal.innerHTML = '<div class="modal-box join-box" role="dialog" aria-modal="true" aria-labelledby="joinClassTitle">' +
+      '<div class="join-head"><span class="teacher-badge">Подключение к классу</span>' +
+      '<h2 id="joinClassTitle">Введите код класса</h2>' +
+      '<p>Код даёт учитель. Например, <b>6G-2026</b>. Он нужен, чтобы результаты попали в отчёт учителя.</p></div>' +
+      '<label class="teacher-field">Код класса<input id="joinClassInput" maxlength="24" placeholder="6G-2026" autocomplete="off"></label>' +
+      '<div id="joinClassError" class="teacher-error" hidden></div>' +
+      '<div class="join-actions"><button class="sp5-btn primary" type="button" id="joinClassSave">Подключиться</button>' +
+      '<button class="sp5-btn" type="button" id="joinClassSkip">Без класса</button></div>' +
+      '<p class="join-note">Код хранится в этом браузере. Без класса сайт работает как обычно, но результаты не попадут учителю.</p></div>';
+    document.body.appendChild(classModal);
+    const err = (text) => {
+      const box = $('#joinClassError', classModal);
+      box.textContent = text;
+      box.hidden = !text;
+    };
+    const save = () => {
+      const code = normalizeCode($('#joinClassInput', classModal).value);
+      if (code.length < 3) { err('Код слишком короткий'); return; }
+      err('');
+      classSkipped = false;
+      writeJSON(CLASS_SKIP_KEY, false);
+      classModal.hidden = true;
+      setClassCode(code);
+    };
+    $('#joinClassSave', classModal).addEventListener('click', save);
+    $('#joinClassInput', classModal).addEventListener('keydown', e => { if (e.key === 'Enter') save(); });
+    $('#joinClassSkip', classModal).addEventListener('click', () => {
+      classSkipped = true;
+      writeJSON(CLASS_SKIP_KEY, true);
+      classModal.hidden = true;
+      toast('Без класса результаты не отправляются');
+    });
+    classModal.addEventListener('click', e => { if (e.target === classModal) classModal.hidden = true; });
+    return classModal;
+  }
+
+  function maybeAskClass() {
+    if (!ENABLED || classCode || classSkipped) return;
+    if (new URLSearchParams(window.location.search).get('teacher') === '1') return;
+    ensureClassModal();
+    $('#joinClassInput', classModal).value = '';
+    const box = $('#joinClassError', classModal);
+    if (box) box.hidden = true;
+    classModal.hidden = false;
+    setTimeout(() => { const i = $('#joinClassInput', classModal); if (i) i.focus(); }, 100);
+  }
+
   function askClassCode() {
-    const value = window.prompt('Код класса (например, 5G-2026):', classCode || '');
-    if (value === null) return;
-    setClassCode(value);
+    if (!ENABLED) { toast('Supabase не настроен'); return; }
+    ensureClassModal();
+    $('#joinClassInput', classModal).value = classCode || '';
+    classModal.hidden = false;
+    setTimeout(() => { const i = $('#joinClassInput', classModal); if (i) i.focus(); }, 100);
   }
 
   let nameModal = null;
@@ -991,6 +1052,7 @@
   if (new URLSearchParams(window.location.search).get('teacher') === '1') {
     setTimeout(openTeacher, 500);
   } else {
-    setTimeout(maybeAskName, 1400);
+    setTimeout(maybeAskClass, 900);
+    setTimeout(maybeAskName, 2200);
   }
 })();
