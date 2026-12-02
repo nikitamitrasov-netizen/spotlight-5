@@ -815,3 +815,35 @@ html[data-theme="light"] .lesson-rail{ box-shadow:0 18px 40px -30px rgba(40,50,8
 .teacher-table .is-ok{ color:#77d7a4; }
 .teacher-table .is-bad{ color:#ff8a9a; }
 @media (max-width:820px){ .teacher-errors-table .teacher-question{ max-width:200px; } }
+
+/* teacher: common errors */
+.teacher-common-strip{
+  display:flex; align-items:center; justify-content:space-between; gap:14px;
+  margin-top:14px; padding:13px 15px; border-radius:13px;
+  border:1px solid rgba(255,138,154,.35);
+  background:linear-gradient(120deg,rgba(255,138,154,.12),var(--card));
+}
+.teacher-common-strip-main{ display:flex; flex-direction:column; gap:4px; min-width:0; }
+.teacher-common-strip-main b{ font-size:13px; color:var(--ink); line-height:1.35; }
+.teacher-common-strip-main em{ font-size:10px; color:var(--muted); font-style:normal; }
+.teacher-common-hero{
+  display:flex; justify-content:space-between; align-items:center; gap:16px;
+  padding:18px; border:1px solid var(--line); border-radius:14px;
+  background:linear-gradient(140deg,var(--mc-08,var(--card)),var(--card));
+}
+.teacher-common-hero h3{ margin:7px 0 4px; font-size:20px; color:var(--ink); }
+.teacher-common-hero p{ margin:0; max-width:620px; font-size:10.5px; line-height:1.5; color:var(--muted); }
+.teacher-common-number{ text-align:right; flex:none; }
+.teacher-common-number b{ display:block; font-size:38px; line-height:1; color:var(--ink); letter-spacing:-.05em; }
+.teacher-common-number span{ display:block; margin-top:5px; max-width:110px; font-size:8.5px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
+.teacher-common-top{ display:grid; grid-template-columns:repeat(3,1fr); gap:9px; margin:14px 0; }
+.teacher-common-card{ position:relative; padding:13px; border:1px solid rgba(255,138,154,.3); border-radius:11px; background:var(--card); }
+.teacher-common-card > span{ font-size:9px; font-weight:800; color:#ff8a9a; }
+.teacher-common-card b{ display:block; margin-top:5px; font-size:11px; line-height:1.35; color:var(--ink); }
+.teacher-common-card em{ display:block; margin-top:5px; font-size:9px; color:var(--muted); font-style:normal; }
+.teacher-common-card strong{ display:block; margin-top:4px; font-size:18px; color:#ff8a9a; }
+.teacher-rank{ color:var(--muted); font-weight:800; }
+@media (max-width:900px){
+  .teacher-common-top{ grid-template-columns:1fr; }
+  .teacher-common-strip{ flex-direction:column; align-items:flex-start; }
+}

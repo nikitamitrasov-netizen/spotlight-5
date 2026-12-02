@@ -356,6 +356,7 @@
         '<button class="teacher-tab" type="button" data-teacher-tab="students">Ученики</button>' +
         '<button class="teacher-tab" type="button" data-teacher-tab="modules">Модули</button>' +
         '<button class="teacher-tab" type="button" data-teacher-tab="errors">Ошибки</button>' +
+        '<button class="teacher-tab" type="button" data-teacher-tab="common">Общие ошибки</button>' +
         '<button class="teacher-tab" type="button" data-teacher-tab="events">События</button>' +
       '</div>' +
       '<div id="teacherReport"><div class="teacher-loading">Считаем отчёт…</div></div>';
@@ -440,6 +441,14 @@
     test_complete: 'Тест завершён',
     student_join: 'Подключился к классу'
   };
+  const TYPE_LABELS = {
+    vocab: 'Лексика',
+    grammar: 'Грамматика',
+    reading: 'Чтение',
+    word: 'Слова',
+    gap: 'Пропуск',
+    test: 'Тест'
+  };
   const eventName = e => (e.metadata && e.metadata.student_name) || '';
   const studentLabel = e => eventName(e) || e.student_code || '—';
   const percent = (ok, total) => total ? Math.round(ok / total * 100) : null;
@@ -448,6 +457,54 @@
     const d = new Date(value);
     return isNaN(d.getTime()) ? '—' : d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   };
+
+  function commonErrorRows(rows) {
+    const nameByCode = new Map();
+    rows.forEach(e => {
+      if (eventName(e) && e.student_code) nameByCode.set(e.student_code, eventName(e));
+    });
+    const keyFor = e => (eventName(e) || nameByCode.get(e.student_code) || e.student_code || 'unknown').toLowerCase();
+    const map = new Map();
+    rows.forEach(e => {
+      if (e.event_type !== 'test_answer' && e.event_type !== 'practice_answer') return;
+      const meta = e.metadata || {};
+      const question = String(meta.question || e.task_id || '').trim();
+      if (!question) return;
+      const key = (e.module || '') + '|' + (e.task_type || '') + '|' + question;
+      if (!map.has(key)) {
+        map.set(key, {
+          question: question,
+          module: e.module || '—',
+          task_type: e.task_type || '—',
+          answer: meta.answer || '',
+          attempts: 0,
+          wrong: 0,
+          students: new Set(),
+          wrongStudents: new Set(),
+          choices: new Map()
+        });
+      }
+      const item = map.get(key);
+      item.attempts++;
+      item.students.add(keyFor(e));
+      if (e.correct === false) {
+        item.wrong++;
+        item.wrongStudents.add(keyFor(e));
+        if (meta.chosen) item.choices.set(meta.chosen, (item.choices.get(meta.chosen) || 0) + 1);
+      }
+      if (!item.answer && meta.answer) item.answer = meta.answer;
+    });
+    return Array.from(map.values()).map(item => {
+      const choices = Array.from(item.choices.entries()).sort((a, b) => b[1] - a[1]);
+      return Object.assign(item, {
+        rate: item.attempts ? Math.round(item.wrong / item.attempts * 100) : 0,
+        popularWrong: choices.length ? choices[0][0] : '',
+        studentsCount: item.students.size,
+        wrongStudentsCount: item.wrongStudents.size
+      });
+    }).filter(item => item.attempts >= 2)
+      .sort((a, b) => b.wrong - a.wrong || b.rate - a.rate);
+  }
 
   async function loadReport(client, cls) {
     const host = $('#teacherReport', modal);
@@ -569,7 +626,7 @@
         });
         const errorRows = myErrors.slice(0, 150).map(e => {
           const m = e.metadata || {};
-          return '<tr><td>' + esc(e.module || '—') + '</td><td>' + esc(e.task_type || '—') + '</td>' +
+          return '<tr><td>' + esc(e.module || '—') + '</td><td>' + esc(TYPE_LABELS[e.task_type] || e.task_type || '—') + '</td>' +
             '<td class="teacher-question">' + esc(m.question || e.task_id || '—') + '</td>' +
             '<td class="is-bad">' + esc(m.chosen || '—') + '</td><td class="is-ok">' + esc(m.answer || '—') + '</td>' +
             '<td>' + fmtDate(e.created_at) + '</td></tr>';
@@ -649,11 +706,40 @@
       return;
     }
 
+    if (teacherTab === 'common') {
+      const common = commonErrorRows(rows);
+      const top = common.slice(0, 3);
+      const rowsHtml = common.map((item, index) =>
+        '<tr><td class="teacher-rank">' + (index + 1) + '</td>' +
+        '<td class="teacher-question"><b>' + esc(item.question) + '</b>' +
+          '<span class="teacher-code">' + esc(item.module) + ' · ' + esc(TYPE_LABELS[item.task_type] || item.task_type) + '</span></td>' +
+        '<td><div class="teacher-score-cell"><b>' + item.wrong + ' / ' + item.attempts + '</b><i><em style="width:' + item.rate + '%"></em></i></div></td>' +
+        '<td><b class="' + (item.rate >= 40 ? 'is-bad' : '') + '">' + item.rate + '%</b></td>' +
+        '<td>' + item.wrongStudentsCount + ' из ' + item.studentsCount + '</td>' +
+        '<td>' + esc(item.popularWrong || '—') + '</td>' +
+        '<td class="is-ok">' + esc(item.answer || '—') + '</td></tr>'
+      ).join('');
+      host.innerHTML =
+        '<div class="teacher-common-hero"><div><span class="teacher-badge">Общие ошибки</span>' +
+          '<h3>Что чаще всего проваливает класс</h3>' +
+          '<p>Задания отсортированы по количеству ошибок. Если задание решали меньше двух раз, оно не попадает в список.</p></div>' +
+          '<div class="teacher-common-number"><b>' + common.length + '</b><span>проблемных заданий</span></div></div>' +
+        (top.length ? '<div class="teacher-common-top">' + top.map((item, index) =>
+          '<div class="teacher-common-card"><span>#' + (index + 1) + '</span><b>' + esc(item.question) + '</b>' +
+          '<em>' + item.wrong + ' ошибок из ' + item.attempts + '</em><strong>' + item.rate + '%</strong></div>'
+        ).join('') + '</div>' : '') +
+        '<div class="teacher-section"><div class="teacher-section-head"><h3>Все задания с ошибками</h3><span>Нажмите «Ошибки», чтобы увидеть, кто именно ошибся</span></div>' +
+        '<div class="teacher-table-wrap"><table class="teacher-table teacher-errors-table"><thead><tr><th>#</th><th>Задание</th><th>Ошибки / попытки</th><th>% ошибок</th><th>Ученики</th><th>Чаще выбирали</th><th>Верный ответ</th></tr></thead><tbody>' +
+        (rowsHtml || '<tr><td colspan="7">Ошибок нет.</td></tr>') + '</tbody></table></div></div>' +
+        '<div class="teacher-note">«Ошибки / попытки» — сколько раз ошиблись из всех попыток ответить. «Ученики» — сколько разных учеников ошиблись.</div>';
+      return;
+    }
+
     if (teacherTab === 'errors') {
       const errorRows = errors.slice(0, 250).map(e => {
         const m = e.metadata || {};
         return '<tr><td><b>' + esc(studentLabel(e)) + '</b></td><td>' + esc(e.module || '—') + '</td>' +
-          '<td>' + esc(e.task_type || '—') + '</td><td class="teacher-question">' + esc(m.question || e.task_id || '—') + '</td>' +
+          '<td>' + esc(TYPE_LABELS[e.task_type] || e.task_type || '—') + '</td><td class="teacher-question">' + esc(m.question || e.task_id || '—') + '</td>' +
           '<td class="is-bad">' + esc(m.chosen || '—') + '</td><td class="is-ok">' + esc(m.answer || '—') + '</td>' +
           '<td>' + fmtDate(e.created_at) + '</td></tr>';
       }).join('');
@@ -689,8 +775,17 @@
       '<strong>' + t.score + ' / ' + t.total + '</strong></div>').join('');
     const catRows = Array.from(cats.entries()).map(([cat, c]) =>
       '<div class="teacher-cat"><span>' + esc(cat) + '</span><b>' + c.ok + ' / ' + c.total + '</b></div>').join('');
+    const common = commonErrorRows(rows);
+    const worst = common[0];
+    const commonStrip = worst
+      ? '<div class="teacher-common-strip"><div class="teacher-common-strip-main">' +
+          '<span class="teacher-badge">Общие ошибки</span>' +
+          '<b>' + esc(worst.question) + '</b>' +
+          '<em>' + worst.wrong + ' ошибок из ' + worst.attempts + ' попыток · ' + worst.rate + '%</em>' +
+        '</div><button class="sp5-btn" type="button" data-open-common>Все общие ошибки →</button></div>'
+      : '';
 
-    host.innerHTML = kpis +
+    host.innerHTML = kpis + commonStrip +
       '<div class="teacher-columns">' +
         '<div class="teacher-section"><div class="teacher-section-head"><h3>Модули</h3><span>Средний балл тестов</span></div>' +
           '<div class="teacher-table-wrap"><table class="teacher-table"><thead><tr><th>Модуль</th><th>Уч.</th><th>Уроки</th><th>Тесты</th><th>Средний</th></tr></thead><tbody>' +
@@ -701,6 +796,11 @@
           (catRows || '<span class="sp5-muted">Пока нет ответов.</span>') + '</div></div>' +
       '</div>' +
       '<div class="teacher-note">Средний результат считается по завершённым тестам. «Уроки» — уникальные завершённые уроки, «Тесты» — завершённые тесты, включая итоговый.</div>';
+    const commonBtn = $('[data-open-common]', host);
+    if (commonBtn) commonBtn.addEventListener('click', () => {
+      teacherTab = 'common';
+      renderTeacherReport();
+    });
   }
 
   function exportRows(rows) {
@@ -742,7 +842,7 @@
     const avg = list => list.length
       ? Math.round(list.reduce((sum, t) => sum + (Number(t.total) ? Number(t.score) / Number(t.total) : 0), 0) / list.length * 100)
       : null;
-    return { students, modules, errors, tests, avg, nameFor, keyFor };
+    return { students, modules, errors, tests, common: commonErrorRows(rows), avg, nameFor, keyFor };
   }
 
   function loadXlsx() {
@@ -797,7 +897,7 @@
       data.errors.forEach(e => {
         const m = e.metadata || {};
         errorRows.push([
-          data.nameFor(e) || 'Без имени', e.student_code || '', e.module || '', e.task_type || '',
+          data.nameFor(e) || 'Без имени', e.student_code || '', e.module || '', TYPE_LABELS[e.task_type] || e.task_type || '',
           m.question || e.task_id || '—', m.chosen || '—', m.answer || '—', fmtDate(e.created_at)
         ]);
       });
@@ -805,6 +905,15 @@
       wsErrors['!cols'] = [{ wch: 20 }, { wch: 14 }, { wch: 18 }, { wch: 14 }, { wch: 52 }, { wch: 24 }, { wch: 24 }, { wch: 18 }];
       wsErrors['!autofilter'] = { ref: 'A1:H' + Math.max(2, errorRows.length) };
       XLSX.utils.book_append_sheet(wb, wsErrors, 'Ошибки');
+
+      const commonRows = [['#', 'Задание', 'Модуль', 'Тип', 'Ошибки', 'Попытки', '% ошибок', 'Ошиблись учеников', 'Всего учеников', 'Чаще выбирали', 'Верный ответ']];
+      data.common.forEach((item, index) => {
+        commonRows.push([index + 1, item.question, item.module, TYPE_LABELS[item.task_type] || item.task_type, item.wrong, item.attempts, item.rate, item.wrongStudentsCount, item.studentsCount, item.popularWrong || '', item.answer || '']);
+      });
+      const wsCommon = XLSX.utils.aoa_to_sheet(commonRows.length > 1 ? commonRows : [commonRows[0], ['Ошибок нет']]);
+      wsCommon['!cols'] = [{ wch: 5 }, { wch: 55 }, { wch: 18 }, { wch: 12 }, { wch: 9 }, { wch: 9 }, { wch: 10 }, { wch: 16 }, { wch: 14 }, { wch: 24 }, { wch: 24 }];
+      wsCommon['!autofilter'] = { ref: 'A1:K' + Math.max(2, commonRows.length) };
+      XLSX.utils.book_append_sheet(wb, wsCommon, 'Общие ошибки');
 
       const testRows = [['Ученик', 'Код', 'Модуль', 'Балл', 'Всего', 'Процент', 'Когда']];
       data.tests.slice().sort((a, b) => (b.created_at || '').localeCompare(a.created_at || '')).forEach(t => {
@@ -828,7 +937,7 @@
         const m = e.metadata || {};
         eventRows.push([
           fmtDate(e.created_at), eventName(e) || e.student_code || '', EVENT_LABELS[e.event_type] || e.event_type,
-          e.module || '', e.lesson_code || '', e.task_type || '', m.question || e.task_id || '',
+          e.module || '', e.lesson_code || '', TYPE_LABELS[e.task_type] || e.task_type || '', m.question || e.task_id || '',
           m.chosen || '', m.answer || '', e.correct === true ? 'да' : e.correct === false ? 'нет' : ''
         ]);
       });
