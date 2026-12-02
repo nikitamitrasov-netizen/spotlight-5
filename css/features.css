@@ -585,3 +585,14 @@ html[data-theme="light"] .lesson-rail{ box-shadow:0 18px 40px -30px rgba(40,50,8
 .writing-actions .sp5-btn{ min-height:28px; padding:0 9px; font-size:9.5px; }
 
 .write-count{ margin-left:auto; font-size:9px; font-weight:700; color:var(--good); white-space:nowrap; }
+
+.test-breakdown{ display:flex; flex-direction:column; gap:5px; margin:12px 0 14px; }
+.test-cat-row{
+  display:grid; grid-template-columns:minmax(0,1fr) 48px 42px; gap:8px; align-items:center;
+  padding:7px 9px; border:1px solid var(--line); border-radius:8px;
+  font-size:9.5px; color:var(--ink-soft); background:var(--card);
+}
+.test-cat-row span{ font-weight:700; }
+.test-cat-row b{ font-size:9px; text-align:right; color:var(--ink); }
+.test-cat-row i{ font-style:normal; font-size:9px; text-align:right; color:var(--mc,var(--accent)); font-weight:800; }
+.test-q .test-cat{ display:block; margin-bottom:5px; font-size:8.5px; letter-spacing:.06em; text-transform:uppercase; color:var(--mc,var(--accent)); font-weight:800; }

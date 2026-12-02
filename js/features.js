@@ -405,7 +405,7 @@
     const m = makeModal('pickTestModal',
       '<div class="modal-box sp5-box" role="dialog" aria-modal="true" aria-labelledby="pickTestTitle">' +
         '<div class="sp5-head"><div><p class="eyebrow">Проверка знаний</p><h2 id="pickTestTitle">Выберите модуль для теста</h2>' +
-        '<p>10 вопросов: понимание текста и лексика модуля. Результат сохранится в прогрессе.</p></div>' +
+        '<p>20 вопросов: лексика в контексте, грамматика, чтение и слова модуля. Результат сохранится в прогрессе.</p></div>' +
         '<button class="icon-btn" type="button" data-close-modal aria-label="Закрыть">' + icon('x') + '</button></div>' +
         '<div class="sp5-body" id="pickTestBody"></div></div>'
     );
@@ -441,34 +441,183 @@
     return out;
   }
 
-  function buildTest(mod) {
-    const rq = shuffle(readingQuestions(mod)).slice(0, 4);
+  function stripTestTags(text) {
+    return String(text || '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .replace(/\s+([.,!?;:])/g, '$1')
+      .trim();
+  }
+
+  function splitTestSentences(text) {
+    const out = [];
+    let start = 0;
+    const re = /[.!?]\s+(?=[A-ZА-ЯЁ«"“])/g;
+    let match;
+    while ((match = re.exec(text))) {
+      out.push(text.slice(start, match.index + 1).trim());
+      start = match.index + 1;
+    }
+    out.push(text.slice(start).trim());
+    return out.filter(Boolean);
+  }
+
+  function escapeTestRegExp(text) {
+    return String(text).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function textQuestions(mod) {
+    const out = [];
+    const lessons = SP5.LESSONS ? (SP5.LESSONS.get(mod.id) || []) : [];
+    lessons.forEach(lesson => {
+      const text = lesson.text;
+      if (!text) return;
+      const sentences = splitTestSentences(stripTestTags((text.paragraphs || []).join(' ')));
+      (text.glossary || []).forEach(pair => {
+        const word = String(pair[0]);
+        const re = new RegExp('\\b' + escapeTestRegExp(word) + '\\b', 'i');
+        const found = sentences.find(s => re.test(s));
+        if (!found) return;
+        const distract = shuffle(SP5.moduleWords(mod)
+          .filter(w => w && w[0] && w[1] && String(w[0]).toLowerCase() !== word.toLowerCase()))
+          .slice(0, 3).map(w => String(w[0]));
+        if (distract.length < 3) return;
+        const options = shuffle([word].concat(distract));
+        out.push({
+          cat: 'vocab',
+          q: 'Вставь слово: ' + esc(found.replace(re, '______')),
+          options: options,
+          correct: options.indexOf(word),
+          explain: '<b>' + esc(word) + '</b> — ' + esc(pair[1])
+        });
+      });
+    });
+    return out;
+  }
+
+  function readingTestQuestions(mod) {
+    const out = readingQuestions(mod).map(q => Object.assign({ cat: 'reading' }, q));
+    const lessons = SP5.LESSONS ? (SP5.LESSONS.get(mod.id) || []) : [];
+    lessons.forEach(lesson => {
+      const text = lesson.text;
+      if (!text) return;
+      (text.choices || []).forEach(it => out.push({
+        cat: 'reading',
+        q: it.q,
+        options: (it.options || []).slice(),
+        correct: it.correct || 0,
+        explain: it.explain || ''
+      }));
+    });
+    return out;
+  }
+
+  function grammarTestQuestions(mod) {
+    const out = [];
+    const examples = [];
+    SP5.moduleLeaves(mod).forEach(lf => {
+      (lf.data.blocks || []).forEach(b => {
+        if (b.type === 'mistake' && b.wrong && b.right) {
+          out.push({
+            cat: 'grammar',
+            uid: 'grammar-mistake-' + out.length,
+            q: 'Какой вариант правильный?',
+            options: [b.wrong, b.right],
+            correct: 1,
+            explain: b.note || ('Правильно: ' + b.right)
+          });
+        }
+        if (b.type === 'rule') {
+          (b.items || []).forEach(r => {
+            (r.examples || []).forEach(ex => {
+              if (ex && ex[0] && ex[1]) examples.push(ex);
+            });
+          });
+        }
+      });
+    });
+    shuffle(examples).forEach(ex => {
+      if (out.length >= 8) return;
+      const distract = shuffle(examples
+        .filter(x => x[1] !== ex[1]))
+        .slice(0, 2).map(x => x[1]);
+      if (distract.length < 2) return;
+      const options = shuffle([ex[1]].concat(distract));
+      out.push({
+        cat: 'grammar',
+        q: 'Что означает «' + esc(ex[0]) + '»?',
+        options: options,
+        correct: options.indexOf(ex[1]),
+        explain: '<b>' + esc(ex[0]) + '</b> — ' + esc(ex[1])
+      });
+    });
+    return out;
+  }
+
+  function wordTestQuestions(mod) {
     const words = shuffle(SP5.moduleWords(mod).filter(w => w && w[0] && w[1]));
     const pool = allVocab();
-    const picked = [];
+    const out = [];
     const used = new Set();
-    const need = Math.max(6, 10 - rq.length);
     words.forEach(w => {
-      if (picked.length >= need || used.has(String(w[0]).toLowerCase())) return;
+      if (out.length >= 10 || used.has(String(w[0]).toLowerCase())) return;
       used.add(String(w[0]).toLowerCase());
-      const localPool = words.filter(x =>
+      const source = words.filter(x =>
         x && x[1] && x[0].toLowerCase() !== String(w[0]).toLowerCase() && x[1] !== w[1]
       );
-      const source = localPool.length >= 2 ? localPool : pool.filter(x =>
-        x && x[1] && x[0].toLowerCase() !== String(w[0]).toLowerCase() && x[1] !== w[1]
-      );
-      const distract = shuffle(source).slice(0, 2);
-      const opts = shuffle(Array.from(new Set([w[1]].concat(distract.map(x => x[1])))));
-      picked.push({
-        kind: 'vocab',
+      const distract = shuffle(source.length >= 3 ? source : pool
+        .filter(x => x && x[1] && x[0].toLowerCase() !== String(w[0]).toLowerCase() && x[1] !== w[1]))
+        .slice(0, 2).map(x => x[1]);
+      const options = shuffle(Array.from(new Set([w[1]].concat(distract))));
+      if (options.length < 3) return;
+      out.push({
+        cat: 'word',
         q: 'Как переводится <b>' + esc(w[0]) + '</b>?',
-        options: opts,
-        correct: opts.indexOf(w[1]),
+        options: options,
+        correct: options.indexOf(w[1]),
         explain: '<b>' + esc(w[0]) + '</b> — ' + esc(w[1]),
         word: w
       });
     });
-    return shuffle(rq.concat(picked));
+    return out;
+  }
+
+  const TEST_CATEGORIES = {
+    vocab: 'Лексика в контексте',
+    grammar: 'Грамматика',
+    reading: 'Чтение',
+    word: 'Слова'
+  };
+
+  function catLabel(cat) {
+    return TEST_CATEGORIES[cat] || 'Задание';
+  }
+
+  function buildTest(mod) {
+    const pools = {
+      vocab: shuffle(textQuestions(mod)),
+      grammar: shuffle(grammarTestQuestions(mod)),
+      reading: shuffle(readingTestQuestions(mod)),
+      word: shuffle(wordTestQuestions(mod))
+    };
+    const plan = [['vocab', 6], ['grammar', 5], ['reading', 6], ['word', 3]];
+    const out = [];
+    const seen = new Set();
+    const add = (item) => {
+      if (!item || out.length >= 20) return;
+      const key = String(item.uid || item.q || '').toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(item);
+    };
+    plan.forEach(([cat, count]) => {
+      pools[cat].slice(0, count).forEach(add);
+    });
+    Object.values(pools).forEach(list => list.forEach(add));
+    const order = { vocab: 0, grammar: 1, reading: 2, word: 3 };
+    return out
+      .slice(0, 20)
+      .sort((a, b) => (order[a.cat] == null ? 9 : order[a.cat]) - (order[b.cat] == null ? 9 : order[b.cat]));
   }
 
   const testModal = makeModal('testModal',
@@ -482,7 +631,7 @@
     if (!mod) return;
     const qs = buildTest(mod);
     if (!qs.length) { SP5.toast('Для этого модуля пока нет вопросов'); return; }
-    state.test = { mod: mod, qs: qs, i: 0, score: 0, answered: false, wrong: 0 };
+    state.test = { mod: mod, qs: qs, i: 0, score: 0, answered: false, wrong: 0, cats: {} };
     closeAllSp5();
     renderTest();
     openModal(testModal);
@@ -497,7 +646,7 @@
     body.innerHTML =
       '<div class="sp5-head"><div><p class="eyebrow">Тест · ' + esc(s.mod.label) + '</p>' +
       '<h2 id="testTitle">' + esc(s.mod.title) + '</h2>' +
-      '<p>Вопрос ' + (s.i + 1) + ' из ' + s.qs.length + ' · лексика и понимание текста</p></div>' +
+      '<p>Вопрос ' + (s.i + 1) + ' из ' + s.qs.length + ' · ' + esc(catLabel(q.cat)) + '</p></div>' +
       '<button class="icon-btn" type="button" data-close-modal aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="sp5-body">' +
         '<div class="test-progress"><i style="width:' + pct + '%"></i></div>' +
@@ -529,12 +678,16 @@
       if (i === q.correct) b.classList.add('is-correct');
     });
     const ok = chosen === q.correct;
+    const cat = q.cat || 'other';
+    if (!s.cats[cat]) s.cats[cat] = { ok: 0, total: 0 };
+    s.cats[cat].total++;
     if (!ok) {
       opts[chosen].classList.add('is-wrong');
       s.wrong++;
-      if (q.kind === 'vocab' && q.word) SP5.addMistake(q.word[0], q.word[1], s.mod.title);
+      if (q.word) SP5.addMistake(q.word[0], q.word[1], s.mod.title);
     } else {
       s.score++;
+      s.cats[cat].ok++;
     }
     const ex = $('#testExplain');
     ex.innerHTML = '<div class="test-explain"><b>' + (ok ? 'Верно!' : 'Пока неверно.') + '</b> ' +
@@ -560,6 +713,12 @@
     writeJSON('sp5.tests', list.slice(-80));
     const pct = Math.round((s.score / s.qs.length) * 100);
     if (pct >= 80) setTimeout(boom, 160);
+    const breakdown = Object.keys(s.cats).map(cat => {
+      const c = s.cats[cat];
+      const p = c.total ? Math.round((c.ok / c.total) * 100) : 0;
+      return '<div class="test-cat-row"><span>' + esc(catLabel(cat)) + '</span>' +
+        '<b>' + c.ok + ' / ' + c.total + '</b><i>' + p + '%</i></div>';
+    }).join('');
     const body = $('#testBody');
     body.innerHTML =
       '<div class="sp5-head"><div><p class="eyebrow">Тест завершён</p><h2 id="testTitle">' + esc(s.mod.title) + '</h2></div>' +
@@ -569,6 +728,7 @@
         '<h3>' + (pct >= 80 ? 'Отличный результат!' : pct >= 60 ? 'Хорошая работа' : 'Есть что повторить') + '</h3>' +
         '<p>Правильно <span class="score">' + s.score + ' из ' + s.qs.length + '</span> (' + pct + '%). ' +
         (s.wrong ? 'Ошибочные слова сохранены — они появятся первыми в карточках.' : 'Ошибок нет — можно идти дальше.') + '</p>' +
+        (breakdown ? '<div class="test-breakdown">' + breakdown + '</div>' : '') +
         '<div class="sp5-actions">' +
           '<button class="sp5-btn primary" type="button" data-restart-test>Пройти ещё раз</button>' +
           '<button class="sp5-btn" type="button" data-open-dash>Открыть результаты</button>' +
