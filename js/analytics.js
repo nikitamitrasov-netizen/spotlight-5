@@ -9,7 +9,10 @@
   const QUEUE_KEY = 'sp5.analytics.queue';
   const CLASS_KEY = 'sp5.classCode';
   const STUDENT_KEY = 'sp5.studentCode';
+  const NAME_KEY = 'sp5.analytics.name';
+  const NAME_SKIP_KEY = 'sp5.analytics.nameSkipped';
   const $ = (sel, el) => (el || document).querySelector(sel);
+  const $$ = (sel, el) => Array.from((el || document).querySelectorAll(sel));
   const esc = (value) => String(value == null ? '' : value)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -47,6 +50,9 @@
   );
   if (classCode) writeJSON(CLASS_KEY, classCode);
 
+  let studentName = String(readJSON(NAME_KEY, '') || '').trim().slice(0, 60);
+  let nameSkipped = !!readJSON(NAME_SKIP_KEY, false);
+
   let queue = readJSON(QUEUE_KEY, []);
   if (!Array.isArray(queue)) queue = [];
   let flushing = false;
@@ -69,7 +75,7 @@
       score: Number.isFinite(Number(detail.score)) ? Number(detail.score) : null,
       total: Number.isFinite(Number(detail.total)) ? Number(detail.total) : null,
       duration: Number.isFinite(Number(detail.duration)) ? Number(detail.duration) : null,
-      meta: detail.meta || {},
+      meta: Object.assign({}, detail.meta || {}, { student_name: studentName || '' }),
       ts: new Date().toISOString()
     });
     persistQueue();
@@ -118,6 +124,7 @@
     if (classCode) {
       toast('Класс подключён: ' + classCode);
       flush();
+      setTimeout(maybeAskName, 500);
     } else {
       toast('Код класса удалён');
     }
@@ -127,6 +134,71 @@
     const value = window.prompt('Код класса (например, 5G-2026):', classCode || '');
     if (value === null) return;
     setClassCode(value);
+  }
+
+  let nameModal = null;
+
+  function ensureNameModal() {
+    if (nameModal) return nameModal;
+    nameModal = document.createElement('div');
+    nameModal.className = 'modal';
+    nameModal.id = 'joinNameModal';
+    nameModal.hidden = true;
+    nameModal.innerHTML = '<div class="modal-box join-box" role="dialog" aria-modal="true" aria-labelledby="joinTitle">' +
+      '<div class="join-head"><span class="teacher-badge">Класс ' + esc(classCode) + '</span>' +
+      '<h2 id="joinTitle">Как тебя зовут?</h2>' +
+      '<p>Имя или никнейм увидит только учитель. Можно пропустить — тогда в отчёте будет код.</p></div>' +
+      '<label class="teacher-field">Имя / никнейм<input id="joinNameInput" maxlength="60" placeholder="Например, Аня или 5G-01"></label>' +
+      '<div class="join-actions"><button class="sp5-btn primary" type="button" id="joinNameSave">Сохранить</button>' +
+      '<button class="sp5-btn" type="button" id="joinNameSkip">Пропустить</button></div>' +
+      '<p class="join-note">Это не регистрация: аккаунта ученика нет, только подпись к анонимным событиям.</p></div>';
+    document.body.appendChild(nameModal);
+    const save = () => {
+      const value = $('#joinNameInput', nameModal).value.trim();
+      if (!value) { $('#joinNameInput', nameModal).focus(); return; }
+      studentName = value.slice(0, 60);
+      writeJSON(NAME_KEY, studentName);
+      writeJSON(NAME_SKIP_KEY, false);
+      nameSkipped = false;
+      nameModal.hidden = true;
+      track('student_join', { meta: { class_code: classCode } });
+      flush();
+      toast('Имя сохранено');
+    };
+    $('#joinNameSave', nameModal).addEventListener('click', save);
+    $('#joinNameInput', nameModal).addEventListener('keydown', e => { if (e.key === 'Enter') save(); });
+    $('#joinNameSkip', nameModal).addEventListener('click', () => {
+      writeJSON(NAME_SKIP_KEY, true);
+      nameSkipped = true;
+      nameModal.hidden = true;
+    });
+    nameModal.addEventListener('click', e => { if (e.target === nameModal) nameModal.hidden = true; });
+    return nameModal;
+  }
+
+  function maybeAskName() {
+    if (!ENABLED || !classCode || studentName || nameSkipped) return;
+    if (new URLSearchParams(window.location.search).get('teacher') === '1') return;
+    ensureNameModal();
+    $('#joinNameInput', nameModal).value = '';
+    nameModal.hidden = false;
+    setTimeout(() => { const i = $('#joinNameInput', nameModal); if (i) i.focus(); }, 100);
+  }
+
+  function setStudentName(value) {
+    studentName = String(value || '').trim().slice(0, 60);
+    writeJSON(NAME_KEY, studentName);
+    writeJSON(NAME_SKIP_KEY, false);
+    toast(studentName ? 'Имя сохранено' : 'Имя удалено');
+  }
+
+  function editStudentName() {
+    if (!ENABLED) { toast('Сначала подключите Supabase'); return; }
+    if (!classCode) { toast('Сначала подключите класс'); return; }
+    ensureNameModal();
+    $('#joinNameInput', nameModal).value = studentName || '';
+    nameModal.hidden = false;
+    setTimeout(() => { const i = $('#joinNameInput', nameModal); if (i) { i.focus(); i.select(); } }, 100);
   }
 
   function setupText() {
@@ -141,6 +213,8 @@
   let modal = null;
   let clientPromise = null;
   let selectedClassId = null;
+  let teacherTab = 'overview';
+  let teacherState = null;
 
   function ensureModal() {
     if (modal) return modal;
@@ -260,8 +334,13 @@
     const joinLink = location.origin + location.pathname + '?class=' + encodeURIComponent(selected.code);
     body.innerHTML =
       '<div class="teacher-top">' +
-        '<div><span class="teacher-badge">Учитель</span><b>' + esc(session.user.email || '') + '</b></div>' +
-        '<button class="sp5-btn" type="button" id="teacherLogout">Выйти</button>' +
+        '<div class="teacher-ident"><span class="teacher-badge">Класс</span><b>' + esc(selected.name) + '</b>' +
+          '<span class="teacher-sub">' + esc(selected.code) + ' · ' + esc(session.user.email || '') + '</span></div>' +
+        '<div class="teacher-top-actions">' +
+          '<button class="sp5-btn" type="button" id="teacherRefresh">Обновить</button>' +
+          '<button class="sp5-btn" type="button" id="teacherCsv">CSV</button>' +
+          '<button class="sp5-btn" type="button" id="teacherLogout">Выйти</button>' +
+        '</div>' +
       '</div>' +
       '<div class="teacher-classbar">' +
         '<label class="teacher-field">Класс<select id="teacherClassSelect">' +
@@ -269,10 +348,17 @@
         '</select></label>' +
         '<button class="sp5-btn" type="button" id="teacherNewClass">Новый класс</button>' +
       '</div>' +
-      '<div class="teacher-link"><span>Ссылка для учеников:</span><code>' + esc(joinLink) + '</code>' +
+      '<div class="teacher-link"><span>Ссылка для учеников</span><code>' + esc(joinLink) + '</code>' +
         '<button class="sp5-btn" type="button" id="teacherCopyLink">Копировать</button></div>' +
+      '<div class="teacher-tabs">' +
+        '<button class="teacher-tab is-active" type="button" data-teacher-tab="overview">Обзор</button>' +
+        '<button class="teacher-tab" type="button" data-teacher-tab="students">Ученики</button>' +
+        '<button class="teacher-tab" type="button" data-teacher-tab="modules">Модули</button>' +
+        '<button class="teacher-tab" type="button" data-teacher-tab="events">События</button>' +
+      '</div>' +
       '<div id="teacherReport"><div class="teacher-loading">Считаем отчёт…</div></div>';
 
+    teacherTab = 'overview';
     $('#teacherLogout', body).addEventListener('click', async () => {
       await client.auth.signOut();
       closeTeacher();
@@ -280,8 +366,21 @@
     $('#teacherNewClass', body).addEventListener('click', () => renderCreateClass(client, session));
     $('#teacherClassSelect', body).addEventListener('change', e => {
       selectedClassId = e.target.value;
-      loadReport(client, selected);
+      teacherTab = 'overview';
+      renderCabinet(client, session);
     });
+    $('#teacherRefresh', body).addEventListener('click', () => {
+      const current = classes.find(c => c.id === selectedClassId) || selected;
+      loadReport(client, current);
+    });
+    $('#teacherCsv', body).addEventListener('click', () => {
+      if (teacherState) downloadCsv(teacherState.cls, teacherState.rows);
+    });
+    $$('[data-teacher-tab]', body).forEach(btn => btn.addEventListener('click', () => {
+      teacherTab = btn.dataset.teacherTab;
+      $$('[data-teacher-tab]', body).forEach(b => b.classList.toggle('is-active', b === btn));
+      renderTeacherReport();
+    }));
     $('#teacherCopyLink', body).addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(joinLink);
@@ -331,6 +430,25 @@
     });
   }
 
+  const TOTAL_LESSONS = 75;
+  const EVENT_LABELS = {
+    lesson_open: 'Открыл урок',
+    lesson_complete: 'Завершил урок',
+    practice_answer: 'Задание',
+    test_start: 'Начал тест',
+    test_answer: 'Ответ в тесте',
+    test_complete: 'Тест завершён',
+    student_join: 'Подключился к классу'
+  };
+  const eventName = e => (e.metadata && e.metadata.student_name) || '';
+  const studentLabel = e => eventName(e) || e.student_code || '—';
+  const percent = (ok, total) => total ? Math.round(ok / total * 100) : null;
+  const fmtDate = value => {
+    if (!value) return '—';
+    const d = new Date(value);
+    return isNaN(d.getTime()) ? '—' : d.toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  };
+
   async function loadReport(client, cls) {
     const host = $('#teacherReport', modal);
     if (!host) return;
@@ -345,19 +463,43 @@
       host.innerHTML = '<div class="teacher-error">Не удалось загрузить события: ' + esc(error.message) + '</div>';
       return;
     }
-    const rows = events || [];
-    const students = new Set();
-    const tests = [];
-    const lessonsOpen = new Set();
-    const lessonsDone = new Set();
+    teacherState = { client, cls, rows: events || [] };
+    renderTeacherReport();
+  }
+
+  function renderTeacherReport() {
+    const host = $('#teacherReport', modal);
+    if (!host || !teacherState) return;
+    $$('[data-teacher-tab]', modal).forEach(b => b.classList.toggle('is-active', b.dataset.teacherTab === teacherTab));
+    const rows = teacherState.rows;
+    const students = new Map();
     const modules = new Map();
     const cats = new Map();
+    const lessonsDone = new Set();
+    const tests = [];
+
+    const ensureStudent = e => {
+      const name = eventName(e);
+      const key = (name || e.student_code || 'unknown').toLowerCase();
+      if (!students.has(key)) {
+        students.set(key, { name: name || '', code: e.student_code || '', lessons: new Set(), tests: [], last: e.created_at, events: 0 });
+      }
+      const st = students.get(key);
+      st.events++;
+      if (e.created_at > st.last) st.last = e.created_at;
+      return st;
+    };
 
     rows.forEach(e => {
-      if (e.student_code) students.add(e.student_code);
-      if (e.event_type === 'lesson_open') lessonsOpen.add(e.module + '|' + e.lesson_code);
-      if (e.event_type === 'lesson_complete') lessonsDone.add(e.module + '|' + e.lesson_code);
-      if (e.event_type === 'test_complete') tests.push(e);
+      const st = ensureStudent(e);
+      if (e.event_type === 'lesson_complete') {
+        st.lessons.add((e.module || '') + '|' + (e.lesson_code || ''));
+        lessonsDone.add((e.module || '') + '|' + (e.lesson_code || ''));
+      }
+      if (e.event_type === 'test_complete') {
+        st.tests.push(e);
+        tests.push(e);
+      }
       if (e.event_type === 'test_answer') {
         const key = e.task_type || 'other';
         if (!cats.has(key)) cats.set(key, { ok: 0, total: 0 });
@@ -365,60 +507,110 @@
         c.total++;
         if (e.correct) c.ok++;
       }
-      const mod = e.module || 'Без модуля';
-      if (!modules.has(mod)) modules.set(mod, { events: 0, tests: 0, score: 0, total: 0, answers: 0, ok: 0 });
-      const m = modules.get(mod);
-      m.events++;
-      if (e.event_type === 'test_complete') {
-        m.tests++;
-        m.score += Number(e.score || 0);
-        m.total += Number(e.total || 0);
-      }
-      if (e.event_type === 'test_answer') {
-        m.answers++;
-        if (e.correct) m.ok++;
+      const mod = e.module || '';
+      if (mod) {
+        if (!modules.has(mod)) modules.set(mod, { students: new Set(), lessons: new Set(), tests: [], answers: 0, ok: 0 });
+        const m = modules.get(mod);
+        m.students.add(st.name || st.code);
+        if (e.event_type === 'lesson_complete') m.lessons.add(e.lesson_code || '');
+        if (e.event_type === 'test_complete') m.tests.push(e);
+        if (e.event_type === 'test_answer') {
+          m.answers++;
+          if (e.correct) m.ok++;
+        }
       }
     });
 
-    const avg = tests.length
-      ? Math.round(tests.reduce((sum, t) => sum + (t.total ? t.score / t.total : 0), 0) / tests.length * 100)
+    const avgOf = list => list.length
+      ? Math.round(list.reduce((sum, t) => sum + (Number(t.total) ? Number(t.score) / Number(t.total) : 0), 0) / list.length * 100)
       : null;
-    const latest = rows.slice(0, 8);
-    const moduleRows = Array.from(modules.entries()).map(([mod, m]) => {
-      const testPct = m.total ? Math.round(m.score / m.total * 100) : null;
-      const answerPct = m.answers ? Math.round(m.ok / m.answers * 100) : null;
-      return '<tr><td>' + esc(mod) + '</td><td>' + m.events + '</td><td>' + m.tests + '</td>' +
-        '<td>' + (testPct == null ? '—' : testPct + '%') + '</td><td>' + (answerPct == null ? '—' : answerPct + '%') + '</td></tr>';
+    const overallAvg = avgOf(tests);
+
+    if (!rows.length) {
+      host.innerHTML = '<div class="teacher-empty"><b>Пока нет событий</b><span>Отправьте ученикам ссылку класса и попросите открыть хотя бы один урок или тест.</span></div>';
+      return;
+    }
+
+    const kpis =
+      '<div class="teacher-kpis">' +
+        '<div><b>' + students.size + '</b><span>учеников</span></div>' +
+        '<div><b>' + lessonsDone.size + ' <small>/ ' + TOTAL_LESSONS + '</small></b><span>уроков завершено</span></div>' +
+        '<div><b>' + tests.length + '</b><span>тестов пройдено</span></div>' +
+        '<div><b>' + (overallAvg == null ? '—' : overallAvg + '%') + '</b><span>средний результат</span></div>' +
+      '</div>';
+
+    if (teacherTab === 'students') {
+      const list = Array.from(students.values()).sort((a, b) => (b.last || '').localeCompare(a.last || ''));
+      host.innerHTML = '<div class="teacher-section"><div class="teacher-section-head"><h3>Ученики</h3><span>Кто подключился и что успел</span></div>' +
+        '<div class="teacher-table-wrap"><table class="teacher-table teacher-students"><thead><tr><th>Ученик</th><th>Уроки</th><th>Тесты</th><th>Средний</th><th>Был(а)</th></tr></thead><tbody>' +
+        list.map(st => {
+          const p = percent(st.lessons.size, TOTAL_LESSONS);
+          return '<tr><td><b>' + esc(st.name || 'Без имени') + '</b><span class="teacher-code">' + esc(st.code) + '</span></td>' +
+            '<td><div class="teacher-score-cell"><b>' + st.lessons.size + ' / ' + TOTAL_LESSONS + '</b><i><em style="width:' + p + '%"></em></i></div></td>' +
+            '<td>' + st.tests.length + '</td><td>' + (avgOf(st.tests) == null ? '—' : avgOf(st.tests) + '%') + '</td>' +
+            '<td>' + fmtDate(st.last) + '</td></tr>';
+        }).join('') + '</tbody></table></div></div>' +
+        '<div class="teacher-note">Если ученик не ввёл имя, показывается его случайный код. Имя можно изменить только в браузере ученика.</div>';
+      return;
+    }
+
+    if (teacherTab === 'modules') {
+      host.innerHTML = '<div class="teacher-section"><div class="teacher-section-head"><h3>По модулям</h3><span>Где класс продвинулся, а где провал</span></div>' +
+        '<div class="teacher-table-wrap"><table class="teacher-table"><thead><tr><th>Модуль</th><th>Ученики</th><th>Уроки</th><th>Тесты</th><th>Средний</th><th>Верно</th></tr></thead><tbody>' +
+        Array.from(modules.entries()).map(([name, m]) => {
+          const testAvg = avgOf(m.tests);
+          const answerPct = percent(m.ok, m.answers);
+          return '<tr><td><b>' + esc(name) + '</b></td><td>' + m.students.size + '</td><td>' + m.lessons.size + '</td>' +
+            '<td>' + m.tests.length + '</td><td>' + (testAvg == null ? '—' : testAvg + '%') + '</td>' +
+            '<td><div class="teacher-score-cell"><b>' + (answerPct == null ? '—' : answerPct + '%') + '</b><i><em style="width:' + (answerPct || 0) + '%"></em></i></div></td></tr>';
+        }).join('') + '</tbody></table></div></div>' +
+        '<div class="teacher-note">«Верно» — доля правильных ответов в тестовых вопросах модуля.</div>';
+      return;
+    }
+
+    if (teacherTab === 'events') {
+      host.innerHTML = '<div class="teacher-section"><div class="teacher-section-head"><h3>События</h3><span>Последние 60 действий</span></div>' +
+        '<div class="teacher-table-wrap"><table class="teacher-table teacher-events-table"><thead><tr><th>Время</th><th>Ученик</th><th>Что</th><th>Где</th><th>Результат</th></tr></thead><tbody>' +
+        rows.slice(0, 60).map(e => {
+          let result = '';
+          if (e.event_type === 'test_complete') result = Number(e.total) ? Math.round(Number(e.score) / Number(e.total) * 100) + '%' : '—';
+          else if (e.event_type === 'test_answer' || e.event_type === 'practice_answer') result = e.correct ? '✓' : '✕';
+          return '<tr><td class="teacher-muted">' + fmtDate(e.created_at) + '</td><td><b>' + esc(studentLabel(e)) + '</b></td>' +
+            '<td>' + esc(EVENT_LABELS[e.event_type] || e.event_type) + '</td>' +
+            '<td>' + esc(e.module || '—') + (e.lesson_code ? ' · ' + esc(e.lesson_code) : '') + '</td>' +
+            '<td class="' + (e.correct === true ? 'is-ok' : e.correct === false ? 'is-bad' : '') + '">' + result + '</td></tr>';
+        }).join('') + '</tbody></table></div></div>';
+      return;
+    }
+
+    const moduleRows = Array.from(modules.entries()).slice(0, 6).map(([name, m]) => {
+      const testAvg = avgOf(m.tests);
+      return '<tr><td><b>' + esc(name) + '</b></td><td>' + m.students.size + '</td><td>' + m.lessons.size + '</td>' +
+        '<td>' + m.tests.length + '</td><td><div class="teacher-score-cell"><b>' + (testAvg == null ? '—' : testAvg + '%') + '</b><i><em style="width:' + (testAvg || 0) + '%"></em></i></div></td></tr>';
     }).join('');
+    const recentTests = tests.slice(0, 5).map(t =>
+      '<div class="teacher-recent"><b>' + esc(studentLabel(t)) + '</b><span>' + esc(t.module || 'Тест') + '</span>' +
+      '<strong>' + t.score + ' / ' + t.total + '</strong></div>').join('');
     const catRows = Array.from(cats.entries()).map(([cat, c]) =>
       '<div class="teacher-cat"><span>' + esc(cat) + '</span><b>' + c.ok + ' / ' + c.total + '</b></div>').join('');
-    const latestRows = latest.map(e =>
-      '<div class="teacher-event"><b>' + esc(e.student_code) + '</b><span>' + esc(e.event_type) + ' · ' +
-        esc(e.module || '—') + (e.lesson_code ? ' · ' + esc(e.lesson_code) : '') + '</span></div>').join('');
 
-    host.innerHTML =
-      '<div class="teacher-stats">' +
-        '<div><b>' + students.size + '</b><span>учеников</span></div>' +
-        '<div><b>' + tests.length + '</b><span>итоговых тестов</span></div>' +
-        '<div><b>' + (avg == null ? '—' : avg + '%') + '</b><span>средний результат</span></div>' +
-        '<div><b>' + lessonsDone.size + ' / ' + lessonsOpen.size + '</b><span>уроки: завершено / открыто</span></div>' +
+    host.innerHTML = kpis +
+      '<div class="teacher-columns">' +
+        '<div class="teacher-section"><div class="teacher-section-head"><h3>Модули</h3><span>Средний балл тестов</span></div>' +
+          '<div class="teacher-table-wrap"><table class="teacher-table"><thead><tr><th>Модуль</th><th>Уч.</th><th>Уроки</th><th>Тесты</th><th>Средний</th></tr></thead><tbody>' +
+          (moduleRows || '<tr><td colspan="5">Пока нет данных.</td></tr>') + '</tbody></table></div></div>' +
+        '<div class="teacher-section"><div class="teacher-section-head"><h3>Последние тесты</h3><span>Результаты</span></div>' +
+          '<div class="teacher-recents">' + (recentTests || '<span class="sp5-muted">Тестов пока нет.</span>') + '</div>' +
+          '<h4 class="teacher-subhead">Ответы по типам</h4><div class="teacher-cats">' +
+          (catRows || '<span class="sp5-muted">Пока нет ответов.</span>') + '</div></div>' +
       '</div>' +
-      '<div class="teacher-section"><h3>По модулям</h3>' +
-        '<table class="teacher-table"><thead><tr><th>Модуль</th><th>События</th><th>Тесты</th><th>Средний</th><th>Верно</th></tr></thead>' +
-        '<tbody>' + (moduleRows || '<tr><td colspan="5">Пока нет данных.</td></tr>') + '</tbody></table></div>' +
-      '<div class="teacher-section"><h3>По типам заданий</h3><div class="teacher-cats">' + (catRows || '<span class="sp5-muted">Пока нет ответов тестов.</span>') + '</div></div>' +
-      '<div class="teacher-section"><h3>Последние события</h3><div class="teacher-events">' + (latestRows || '<span class="sp5-muted">Событий пока нет.</span>') + '</div></div>' +
-      '<div class="teacher-actions"><button class="sp5-btn" type="button" id="teacherCsv">Скачать CSV событий</button>' +
-        '<button class="sp5-btn" type="button" id="teacherRefresh">Обновить</button></div>';
-
-    $('#teacherRefresh', host).addEventListener('click', () => loadReport(client, cls));
-    $('#teacherCsv', host).addEventListener('click', () => downloadCsv(cls, rows));
+      '<div class="teacher-note">Средний результат считается по завершённым тестам. «Уроки» — уникальные завершённые уроки, «Тесты» — завершённые тесты, включая итоговый.</div>';
   }
 
   function downloadCsv(cls, rows) {
-    const cols = ['created_at', 'student_code', 'event_type', 'module', 'lesson_code', 'task_type', 'task_id', 'correct', 'score', 'total'];
+    const cols = ['created_at', 'student_name', 'student_code', 'event_type', 'module', 'lesson_code', 'task_type', 'task_id', 'correct', 'score', 'total'];
     const line = values => values.map(v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"').join(';');
-    const csv = '\ufeff' + line(cols) + '\r\n' + rows.map(r => line(cols.map(c => r[c]))).join('\r\n');
+    const csv = '\ufeff' + line(cols) + '\r\n' + rows.map(r => line(cols.map(c => c === 'student_name' ? eventName(r) : r[c]))).join('\r\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -434,9 +626,12 @@
     flush: flush,
     openTeacher: openTeacher,
     askClassCode: askClassCode,
+    askStudentName: editStudentName,
     setClassCode: setClassCode,
+    setStudentName: setStudentName,
     getClassCode: () => classCode,
     getStudentCode: () => studentCode,
+    getStudentName: () => studentName,
     enabled: ENABLED
   };
 
@@ -446,5 +641,7 @@
 
   if (new URLSearchParams(window.location.search).get('teacher') === '1') {
     setTimeout(openTeacher, 500);
+  } else {
+    setTimeout(maybeAskName, 1400);
   }
 })();

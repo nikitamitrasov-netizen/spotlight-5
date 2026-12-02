@@ -327,6 +327,7 @@
         '<button class="sp5-btn" type="button" data-final-test>' + icon('target') + 'Итоговый тест · 50</button>' +
         '<button class="sp5-btn" type="button" data-teacher>' + icon('grid') + 'Кабинет учителя</button>' +
         '<button class="sp5-btn" type="button" data-join-class>' + icon('check') + 'Подключить класс</button>' +
+        '<button class="sp5-btn" type="button" data-student-name>' + icon('user') + 'Имя для учителя</button>' +
         '<button class="sp5-btn" type="button" data-route>' + icon('sparkles') + '5 минут</button>' +
         '<button class="sp5-btn" type="button" data-game>' + icon('grid') + 'Игра 2 минуты</button>' +
         '<button class="sp5-btn" type="button" data-speaking>' + icon('mic') + 'Говорение</button>' +
@@ -396,6 +397,10 @@
     const joinClassBtn = $('[data-join-class]', body);
     if (joinClassBtn) joinClassBtn.addEventListener('click', () => {
       if (window.SP5_ANALYTICS && SP5_ANALYTICS.askClassCode) SP5_ANALYTICS.askClassCode();
+    });
+    const studentNameBtn = $('[data-student-name]', body);
+    if (studentNameBtn) studentNameBtn.addEventListener('click', () => {
+      if (window.SP5_ANALYTICS && SP5_ANALYTICS.askStudentName) SP5_ANALYTICS.askStudentName();
     });
     const speakBtn = $('[data-speaking]', body);
     if (speakBtn) speakBtn.addEventListener('click', () => {
