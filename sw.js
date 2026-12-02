@@ -1,5 +1,5 @@
 /* Spotlight 5 — offline cache */
-const CACHE = 'sp5-v32';
+const CACHE = 'sp5-v33';
 const ASSETS = [
   './',
   'index.html',
@@ -11,6 +11,7 @@ const ASSETS = [
   'js/data-reading.js',
   'js/data-theory.js',
   'js/data-lessons.js',
+  'js/data-final-test.js',
   'js/data-grammar-practice.js',
   'js/data-lesson-texts.js',
   'js/data-lesson-texts-2.js',

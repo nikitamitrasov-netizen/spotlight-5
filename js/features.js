@@ -270,7 +270,7 @@
     const recent = allTests.slice().sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 8);
     const testBlock = recent.length
       ? '<div class="test-list">' + recent.map(t =>
-          '<div class="test-line"><span><b>' + esc(t.module) + '</b> · ' + dateLabel(t.date) + '</span>' +
+          '<div class="test-line"><span><b>' + esc(t.label || t.module) + '</b> · ' + dateLabel(t.date) + '</span>' +
           '<span class="tl-score">' + t.score + ' / ' + t.total + '</span></div>'
         ).join('') + '</div>'
       : '<div class="dash-empty">Тестов пока нет. Откройте любую тему и нажмите кнопку-мишень внизу — или выберите «Пройти тест» ниже.</div>';
@@ -320,6 +320,7 @@
       '</div>' +
       '<div class="sp5-actions">' +
         '<button class="sp5-btn primary" type="button" data-open-dash-test>' + icon('target') + 'Пройти тест</button>' +
+        '<button class="sp5-btn" type="button" data-final-test>' + icon('target') + 'Итоговый тест · 50</button>' +
         '<button class="sp5-btn" type="button" data-route>' + icon('sparkles') + '5 минут</button>' +
         '<button class="sp5-btn" type="button" data-game>' + icon('grid') + 'Игра 2 минуты</button>' +
         '<button class="sp5-btn" type="button" data-speaking>' + icon('mic') + 'Говорение</button>' +
@@ -373,6 +374,11 @@
       closeModal(dashModal);
       openDashboardTestPicker();
     });
+    const finalTestBtn = $('[data-final-test]', body);
+    if (finalTestBtn) finalTestBtn.addEventListener('click', () => {
+      closeModal(dashModal);
+      openFinalTest();
+    });
     const speakBtn = $('[data-speaking]', body);
     if (speakBtn) speakBtn.addEventListener('click', () => {
       closeModal(dashModal);
@@ -410,7 +416,9 @@
         '<div class="sp5-body" id="pickTestBody"></div></div>'
     );
     const body = $('#pickTestBody', m);
-    body.innerHTML = '<div class="read-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">' +
+    body.innerHTML = '<button class="sp5-btn primary" type="button" data-final-test style="width:100%;margin-bottom:12px">' +
+      icon('target') + 'Итоговый тест за 5 класс · 50 вопросов</button>' +
+      '<div class="read-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">' +
       SP5.MODULES.map(mod => '<button class="read-card" type="button" data-pick-test="' + mod.id + '" style="--mc:' + mod.color + ';min-height:96px">' +
         '<span class="rc-mod">' + esc(mod.label) + '</span><h3>' + esc(mod.title) + '</h3>' +
         '<span class="rc-meta"><span>' + SP5.moduleLeaves(mod).length + ' тем</span><span class="rc-go">Тест ' + icon('arrow-right') + '</span></span>' +
@@ -419,6 +427,11 @@
       closeModal(m);
       openTest(b.dataset.pickTest);
     }));
+    const finalBtn = $('[data-final-test]', body);
+    if (finalBtn) finalBtn.addEventListener('click', () => {
+      closeModal(m);
+      openFinalTest();
+    });
     openModal(m);
   }
 
@@ -620,6 +633,50 @@
       .sort((a, b) => (order[a.cat] == null ? 9 : order[a.cat]) - (order[b.cat] == null ? 9 : order[b.cat]));
   }
 
+  function buildFinalTest() {
+    const modules = SP5.MODULES.filter(m => m.kind !== 'start' && m.kind !== 'exam');
+    const out = [];
+    const seen = new Set();
+    const add = item => {
+      if (!item || out.length >= 50) return;
+      const key = String(item.uid || item.q || '').toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(item);
+    };
+    modules.forEach(mod => {
+      const pools = {
+        vocab: shuffle(textQuestions(mod)),
+        grammar: shuffle(grammarTestQuestions(mod)),
+        reading: shuffle(readingTestQuestions(mod)),
+        word: shuffle(wordTestQuestions(mod))
+      };
+      pools.vocab.slice(0, 2).forEach(add);
+      pools.grammar.slice(0, 1).forEach(add);
+      pools.reading.slice(0, 1).forEach(add);
+      pools.word.slice(0, 1).forEach(add);
+    });
+    if (out.length < 50) {
+      modules.forEach(mod => {
+        [textQuestions(mod), grammarTestQuestions(mod), readingTestQuestions(mod), wordTestQuestions(mod)]
+          .forEach(list => shuffle(list).forEach(add));
+      });
+    }
+    return out.slice(0, 50);
+  }
+
+  function openFinalTest() {
+    const exam = SP5.MODULES.find(m => m.kind === 'exam') || SP5.MODULES[SP5.MODULES.length - 1];
+    const qs = buildFinalTest();
+    if (!qs.length) { SP5.toast('Итоговый тест пока не собран'); return; }
+    state.test = {
+      mod: exam, qs: qs, i: 0, score: 0, answered: false, wrong: 0, cats: {}, final: true
+    };
+    closeAllSp5();
+    renderTest();
+    openModal(testModal);
+  }
+
   const testModal = makeModal('testModal',
     '<div class="modal-box" style="width:min(590px,100%)" role="dialog" aria-modal="true" aria-labelledby="testTitle">' +
       '<div id="testBody"></div>' +
@@ -643,9 +700,11 @@
     const body = $('#testBody');
     const q = s.qs[s.i];
     const pct = Math.round((s.i / s.qs.length) * 100);
+    const testName = s.final ? 'Итоговый тест за 5 класс' : s.mod.title;
+    const eyebrow = s.final ? 'Итоговая проверка · 5 класс' : 'Тест · ' + s.mod.label;
     body.innerHTML =
-      '<div class="sp5-head"><div><p class="eyebrow">Тест · ' + esc(s.mod.label) + '</p>' +
-      '<h2 id="testTitle">' + esc(s.mod.title) + '</h2>' +
+      '<div class="sp5-head"><div><p class="eyebrow">' + esc(eyebrow) + '</p>' +
+      '<h2 id="testTitle">' + esc(testName) + '</h2>' +
       '<p>Вопрос ' + (s.i + 1) + ' из ' + s.qs.length + ' · ' + esc(catLabel(q.cat)) + '</p></div>' +
       '<button class="icon-btn" type="button" data-close-modal aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="sp5-body">' +
@@ -709,9 +768,18 @@
     const s = state.test;
     if (!s) return;
     const list = tests();
-    list.push({ module: s.mod.title, score: s.score, total: s.qs.length, date: new Date().toISOString(), cats: s.cats });
+    const testName = s.final ? 'Итоговый тест за 5 класс' : s.mod.title;
+    list.push({
+      module: s.final ? 'Exam prep' : s.mod.title,
+      final: !!s.final,
+      label: testName,
+      score: s.score,
+      total: s.qs.length,
+      date: new Date().toISOString(),
+      cats: s.cats
+    });
     writeJSON('sp5.tests', list.slice(-80));
-    document.dispatchEvent(new CustomEvent('sp5:test-done', { detail: { module: s.mod.title } }));
+    document.dispatchEvent(new CustomEvent('sp5:test-done', { detail: { module: s.mod.title, final: !!s.final } }));
     const pct = Math.round((s.score / s.qs.length) * 100);
     if (pct >= 80) setTimeout(boom, 160);
     const breakdown = Object.keys(s.cats).map(cat => {
@@ -722,7 +790,7 @@
     }).join('');
     const body = $('#testBody');
     body.innerHTML =
-      '<div class="sp5-head"><div><p class="eyebrow">Тест завершён</p><h2 id="testTitle">' + esc(s.mod.title) + '</h2></div>' +
+      '<div class="sp5-head"><div><p class="eyebrow">Тест завершён</p><h2 id="testTitle">' + esc(testName) + '</h2></div>' +
       '<button class="icon-btn" type="button" data-close-modal aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="sp5-body"><div class="test-done">' +
         '<div class="big">' + (pct >= 90 ? '🏆' : pct >= 70 ? '🌟' : '📚') + '</div>' +
@@ -1863,6 +1931,11 @@
     openReading: openReading,
     openDashboard: openDashboard,
     openTest: openTest,
+    openFinalTest: openFinalTest,
     openWelcome: () => { writeJSON('sp5.welcome', false); openModal(welcomeModal); }
   };
+
+  if (new URLSearchParams(window.location.search).get('final') === '1') {
+    setTimeout(openFinalTest, 450);
+  }
 })();

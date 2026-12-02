@@ -284,7 +284,7 @@
           '<span class="node-copy">' +
             '<span class="node-title">' + esc(n.title) + '</span>' +
             '<span class="node-ru">' + esc(n.ru) + '</span>' +
-            (lessonCount ? '<span class="node-lessons">' + lessonCount + ' уроков</span>' : '') +
+            (lessonCount ? '<span class="node-lessons">' + lessonCount + ' ' + (lessonCount === 1 ? 'урок' : lessonCount < 5 ? 'урока' : 'уроков') + '</span>' : '') +
           '</span>' +
           '<span class="node-count">' + n.count + '</span>' +
           '<span class="node-progress" style="--p:0%"></span>' +
@@ -1146,23 +1146,32 @@
     ['reading', 'Чтение', '6 вопросов'],
     ['word', 'Слова', '3 вопроса']
   ];
+  const FINAL_CATEGORIES = [
+    ['vocab', 'Лексика в контексте', '20 вопросов'],
+    ['grammar', 'Грамматика', '10 вопросов'],
+    ['reading', 'Чтение', '10 вопросов'],
+    ['word', 'Слова', '10 вопросов']
+  ];
 
-  function lastModuleTest(mod) {
+  function lastModuleTest(mod, finalOnly) {
     const list = STORE.get('sp5.tests', []);
     if (!Array.isArray(list)) return null;
-    const own = list.filter(t => t && t.module === mod.title);
+    const own = list.filter(t => t && t.module === mod.title && (!finalOnly || t.final));
     return own.length ? own[own.length - 1] : null;
   }
 
   function renderProgressCheckPanel(mod, lesson, done) {
-    const last = lastModuleTest(mod);
+    const isFinal = !!lesson.final;
+    const categories = isFinal ? FINAL_CATEGORIES : PC_CATEGORIES;
+    const totalQuestions = isFinal ? 50 : 20;
+    const last = lastModuleTest(mod, isFinal);
     const pct = last && last.total ? Math.round((last.score / last.total) * 100) : null;
-    const verdict = pct == null ? '' : pct >= 80 ? 'Модуль освоен' : pct >= 60 ? 'Освоен частично' : 'Нужно повторить';
+    const verdict = pct == null ? '' : pct >= 80 ? 'Материал освоен' : pct >= 60 ? 'Освоен частично' : 'Нужно повторить';
     const catRows = last && last.cats
       ? Object.keys(last.cats).map(cat => {
           const c = last.cats[cat];
           const cp = c.total ? Math.round((c.ok / c.total) * 100) : 0;
-          return '<div class="test-cat-row"><span>' + esc((PC_CATEGORIES.find(x => x[0] === cat) || [cat, cat])[1]) + '</span>' +
+          return '<div class="test-cat-row"><span>' + esc((categories.find(x => x[0] === cat) || [cat, cat])[1]) + '</span>' +
             '<b>' + c.ok + ' / ' + c.total + '</b><i>' + cp + '%</i></div>';
         }).join('')
       : '';
@@ -1177,21 +1186,23 @@
 
     panelHead.innerHTML =
       '<div class="panel-crumb" style="--mc:' + mod.color + '"><span class="dot"></span>' + esc(mod.label) + ' · ' + esc(mod.title) + '</div>' +
-      '<h2 class="panel-title" id="panelTitle">PC · Progress Check</h2>' +
-      '<p class="panel-ru">Проверь себя</p>' +
+      '<h2 class="panel-title" id="panelTitle">' + (isFinal ? 'Final · Итоговый тест' : 'PC · Progress Check') + '</h2>' +
+      '<p class="panel-ru">' + (isFinal ? 'Все модули 5 класса' : 'Проверь себя') + '</p>' +
       '<div class="panel-meta">' +
-        '<span class="panel-chip" style="--mc:' + mod.color + '"><span class="dot"></span>итоговый тест</span>' +
-        '<span class="panel-chip">20 вопросов</span>' +
+        '<span class="panel-chip" style="--mc:' + mod.color + '"><span class="dot"></span>' + (isFinal ? '5 класс' : 'итоговый тест') + '</span>' +
+        '<span class="panel-chip">' + totalQuestions + ' вопросов</span>' +
         '<span class="panel-chip">порог 80%</span>' +
         '<span class="panel-chip ' + (pct != null && pct >= 80 ? 'is-good' : '') + '" data-lesson-chip>' + (pct != null ? verdict : 'Не пройден') + '</span>' +
       '</div>' +
       '<button class="icon-btn panel-close" type="button" data-close-panel aria-label="Закрыть проверку">' + icon('x') + '</button>';
 
     panelBody.innerHTML =
-      '<p class="lead">Итоговая проверка модуля: не только перевод слов, но и лексика в контексте, грамматика и понимание текстов. Задания идут блоками, в конце видно, какой блок просел.</p>' +
+      '<p class="lead">' + (isFinal
+        ? 'Итоговая проверка за весь 5 класс: 50 вопросов по всем модулям. Проверяются лексика в контексте, грамматика, чтение и слова.'
+        : 'Итоговая проверка модуля: не только перевод слов, но и лексика в контексте, грамматика и понимание текстов. Задания идут блоками, в конце видно, какой блок просел.') + '</p>' +
       '<section class="block pc-block">' +
         '<h3 class="block-title">Что проверяет</h3>' +
-        '<div class="pc-grid">' + PC_CATEGORIES.map(c =>
+        '<div class="pc-grid">' + categories.map(c =>
           '<div class="pc-card"><b>' + esc(c[1]) + '</b><span>' + esc(c[2]) + '</span></div>'
         ).join('') + '</div>' +
       '</section>' +
@@ -1205,13 +1216,13 @@
             (catRows ? '<div class="test-breakdown">' + catRows + '</div>' : '') +
             '<button class="sp5-btn primary" type="button" data-start-progress>Пройти ещё раз</button>'
           : '<div class="dash-empty">Пока нет результата. Пройди тест — после него здесь появятся баллы по каждому блоку.</div>' +
-            '<button class="sp5-btn primary" type="button" data-start-progress>Пройти тест из 20 вопросов</button>') +
+            '<button class="sp5-btn primary" type="button" data-start-progress>Пройти тест из ' + totalQuestions + ' вопросов</button>') +
       '</section>' +
       '<div class="tip"><span class="tip-ico">💡</span><div>Смотри не только на общий балл: если просел один блок, вернись к урокам этого блока и пройди тест снова.</div></div>';
 
     panelFoot.innerHTML =
       '<button class="study-btn" type="button" data-start-progress>' + icon('target') + '<span>' + (last ? 'Пройти ещё раз' : 'Пройти тест') + '</span></button>' +
-      '<span class="foot-count">20 вопросов</span>' +
+      '<span class="foot-count">' + totalQuestions + ' вопросов</span>' +
       '<button class="foot-btn" type="button" data-lesson-prev title="Предыдущий урок" aria-label="Предыдущий урок">' + icon('arrow-left') + '</button>';
   }
 
@@ -2145,13 +2156,19 @@
 
       if (e.target.closest('[data-start-progress]') && state.panelLesson) {
         const mod = NODES.get(state.panelLesson.modId);
-        if (mod && window.SP5UI && SP5UI.openTest) SP5UI.openTest(mod.id);
+        const list = mod ? LESSONS.get(mod.id) : null;
+        const lesson = list ? list.find(x => x.code === state.panelLesson.code) : null;
+        if (mod && lesson && lesson.final && window.SP5UI && SP5UI.openFinalTest) SP5UI.openFinalTest();
+        else if (mod && window.SP5UI && SP5UI.openTest) SP5UI.openTest(mod.id);
         return;
       }
 
       if (e.target.closest('[data-lesson-test]') && state.panelLesson) {
         const mod = NODES.get(state.panelLesson.modId);
-        if (mod && window.SP5UI && SP5UI.openTest) SP5UI.openTest(mod.id);
+        const list = mod ? LESSONS.get(mod.id) : null;
+        const lesson = list ? list.find(x => x.code === state.panelLesson.code) : null;
+        if (mod && lesson && lesson.final && window.SP5UI && SP5UI.openFinalTest) SP5UI.openFinalTest();
+        else if (mod && window.SP5UI && SP5UI.openTest) SP5UI.openTest(mod.id);
         return;
       }
 
