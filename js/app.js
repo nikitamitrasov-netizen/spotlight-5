@@ -157,6 +157,25 @@
     });
   }
 
+  function applyGrammarPractice() {
+    const packs = window.SPOTLIGHT_GRAMMAR || {};
+    (window.SPOTLIGHT.modules || []).forEach(md => {
+      const items = packs[md.title];
+      if (!items || !items.length) return;
+      (md.branches || []).forEach(bd => {
+        if (bd.title !== 'Grammar') return;
+        (bd.leaves || []).forEach(lf => {
+          lf.blocks = (lf.blocks || []).concat([{
+            type: 'choice',
+            title: 'Грамматический тренажёр',
+            intro: '12 заданий по грамматике модуля. Проверяй себя по одному вопросу — ошибка подсветится сразу.',
+            items: items
+          }]);
+        });
+      });
+    });
+  }
+
   function buildTree() {
     ROOT = addNode({
       id: 'root', type: 'root', title: 'Spotlight 5', ru: 'Английский язык · 5 класс',
@@ -1369,7 +1388,14 @@
       '</div>' +
       '<button class="icon-btn panel-close" type="button" data-close-panel aria-label="Закрыть тему">' + icon('x') + '</button>';
 
-    panelBody.innerHTML = renderBlocks(leaf.data.blocks || [], mod, leaf);
+    const grammarHero = br.data && br.data.title === 'Grammar'
+      ? '<div class="grammar-hero">' +
+          '<span class="gh-kicker">Grammar · ' + esc(mod.title) + '</span>' +
+          '<b>Формула → примеры → 12 заданий</b>' +
+          '<p>Сначала прочитай правило и разбери примеры. Затем пройди тренажёр: он проверит все основные аспекты грамматики модуля.</p>' +
+        '</div>'
+      : '';
+    panelBody.innerHTML = grammarHero + renderBlocks(leaf.data.blocks || [], mod, leaf);
     panelBody.scrollTop = Math.max(0, Number(opts.scroll) || 0);
     saveLast(leaf, panelBody.scrollTop, true);
     renderPanelFoot(leaf);
@@ -2483,6 +2509,7 @@
     updateSearchPlaceholder();
     initSpeech();
     applyExtras();
+    applyGrammarPractice();
     buildTree();
     buildLessons();
     mountAll();
