@@ -1043,6 +1043,10 @@
 
   function renderLessonPanel(mod, lesson) {
     const done = state.progress.has(lessonKey(mod, lesson));
+    if (lesson.test) {
+      renderProgressCheckPanel(mod, lesson, done);
+      return;
+    }
     panel.style.setProperty('--mc', mod.color);
     panel.style.setProperty('--mc-08', tint(mod.color, .08));
     panel.style.setProperty('--mc-12', tint(mod.color, .12));
@@ -1115,6 +1119,81 @@
       '<div class="tip"><span class="tip-ico">💡</span><div>Сначала прочитай текст урока и открой темы, затем пройди проверку. Если ошибся — вернись к тексту или правилу, а не просто запоминай ответ.</div></div>';
 
     renderLessonFoot(mod, lesson);
+  }
+
+  const PC_CATEGORIES = [
+    ['vocab', 'Лексика в контексте', '6 вопросов'],
+    ['grammar', 'Грамматика', '5 вопросов'],
+    ['reading', 'Чтение', '6 вопросов'],
+    ['word', 'Слова', '3 вопроса']
+  ];
+
+  function lastModuleTest(mod) {
+    const list = STORE.get('sp5.tests', []);
+    if (!Array.isArray(list)) return null;
+    const own = list.filter(t => t && t.module === mod.title);
+    return own.length ? own[own.length - 1] : null;
+  }
+
+  function renderProgressCheckPanel(mod, lesson, done) {
+    const last = lastModuleTest(mod);
+    const pct = last && last.total ? Math.round((last.score / last.total) * 100) : null;
+    const verdict = pct == null ? '' : pct >= 80 ? 'Модуль освоен' : pct >= 60 ? 'Освоен частично' : 'Нужно повторить';
+    const catRows = last && last.cats
+      ? Object.keys(last.cats).map(cat => {
+          const c = last.cats[cat];
+          const cp = c.total ? Math.round((c.ok / c.total) * 100) : 0;
+          return '<div class="test-cat-row"><span>' + esc((PC_CATEGORIES.find(x => x[0] === cat) || [cat, cat])[1]) + '</span>' +
+            '<b>' + c.ok + ' / ' + c.total + '</b><i>' + cp + '%</i></div>';
+        }).join('')
+      : '';
+
+    panel.style.setProperty('--mc', mod.color);
+    panel.style.setProperty('--mc-08', tint(mod.color, .08));
+    panel.style.setProperty('--mc-12', tint(mod.color, .12));
+    panel.style.setProperty('--mc-18', tint(mod.color, .18));
+    panel.style.setProperty('--mc-35', tint(mod.color, .35));
+    panel.style.setProperty('--mc-45', tint(mod.color, .45));
+    panel.style.setProperty('--mc-55', tint(mod.color, .55));
+
+    panelHead.innerHTML =
+      '<div class="panel-crumb" style="--mc:' + mod.color + '"><span class="dot"></span>' + esc(mod.label) + ' · ' + esc(mod.title) + '</div>' +
+      '<h2 class="panel-title" id="panelTitle">PC · Progress Check</h2>' +
+      '<p class="panel-ru">Проверь себя</p>' +
+      '<div class="panel-meta">' +
+        '<span class="panel-chip" style="--mc:' + mod.color + '"><span class="dot"></span>итоговый тест</span>' +
+        '<span class="panel-chip">20 вопросов</span>' +
+        '<span class="panel-chip">порог 80%</span>' +
+        '<span class="panel-chip ' + (pct != null && pct >= 80 ? 'is-good' : '') + '" data-lesson-chip>' + (pct != null ? verdict : 'Не пройден') + '</span>' +
+      '</div>' +
+      '<button class="icon-btn panel-close" type="button" data-close-panel aria-label="Закрыть проверку">' + icon('x') + '</button>';
+
+    panelBody.innerHTML =
+      '<p class="lead">Итоговая проверка модуля: не только перевод слов, но и лексика в контексте, грамматика и понимание текстов. Задания идут блоками, в конце видно, какой блок просел.</p>' +
+      '<section class="block pc-block">' +
+        '<h3 class="block-title">Что проверяет</h3>' +
+        '<div class="pc-grid">' + PC_CATEGORIES.map(c =>
+          '<div class="pc-card"><b>' + esc(c[1]) + '</b><span>' + esc(c[2]) + '</span></div>'
+        ).join('') + '</div>' +
+      '</section>' +
+      '<section class="block pc-block">' +
+        '<h3 class="block-title">Последний результат</h3>' +
+        (last
+          ? '<div class="pc-last">' +
+              '<div class="pc-score"><b>' + last.score + ' / ' + last.total + '</b><span>' + pct + '% · ' + esc(verdict) + '</span></div>' +
+              '<span class="pc-date">' + new Date(last.date).toLocaleDateString('ru-RU') + '</span>' +
+            '</div>' +
+            (catRows ? '<div class="test-breakdown">' + catRows + '</div>' : '') +
+            '<button class="sp5-btn primary" type="button" data-start-progress>Пройти ещё раз</button>'
+          : '<div class="dash-empty">Пока нет результата. Пройди тест — после него здесь появятся баллы по каждому блоку.</div>' +
+            '<button class="sp5-btn primary" type="button" data-start-progress>Пройти тест из 20 вопросов</button>') +
+      '</section>' +
+      '<div class="tip"><span class="tip-ico">💡</span><div>Смотри не только на общий балл: если просел один блок, вернись к урокам этого блока и пройди тест снова.</div></div>';
+
+    panelFoot.innerHTML =
+      '<button class="study-btn" type="button" data-start-progress>' + icon('target') + '<span>' + (last ? 'Пройти ещё раз' : 'Пройти тест') + '</span></button>' +
+      '<span class="foot-count">20 вопросов</span>' +
+      '<button class="foot-btn" type="button" data-lesson-prev title="Предыдущий урок" aria-label="Предыдущий урок">' + icon('arrow-left') + '</button>';
   }
 
   function renderLessonFoot(mod, lesson) {
@@ -1988,6 +2067,16 @@
       else applyFocus(b.dataset.crumb);
     });
 
+    document.addEventListener('sp5:test-done', e => {
+      if (!state.panelLesson) return;
+      const mod = NODES.get(state.panelLesson.modId);
+      const list = mod ? LESSONS.get(mod.id) : null;
+      const lesson = list ? list.find(x => x.code === state.panelLesson.code) : null;
+      if (mod && lesson && lesson.test && (!e.detail || e.detail.module === mod.title)) {
+        renderProgressCheckPanel(mod, lesson, state.progress.has(lessonKey(mod, lesson)));
+      }
+    });
+
     const lessonRail = $('#lessonRail');
     if (lessonRail) {
       lessonRail.addEventListener('click', e => {
@@ -2025,6 +2114,12 @@
         const list = mod ? LESSONS.get(mod.id) : null;
         const lesson = list ? list.find(x => x.code === state.panelLesson.code) : null;
         if (mod && lesson) toggleLessonStudied(mod, lesson);
+        return;
+      }
+
+      if (e.target.closest('[data-start-progress]') && state.panelLesson) {
+        const mod = NODES.get(state.panelLesson.modId);
+        if (mod && window.SP5UI && SP5UI.openTest) SP5UI.openTest(mod.id);
         return;
       }
 

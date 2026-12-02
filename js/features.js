@@ -709,8 +709,9 @@
     const s = state.test;
     if (!s) return;
     const list = tests();
-    list.push({ module: s.mod.title, score: s.score, total: s.qs.length, date: new Date().toISOString() });
+    list.push({ module: s.mod.title, score: s.score, total: s.qs.length, date: new Date().toISOString(), cats: s.cats });
     writeJSON('sp5.tests', list.slice(-80));
+    document.dispatchEvent(new CustomEvent('sp5:test-done', { detail: { module: s.mod.title } }));
     const pct = Math.round((s.score / s.qs.length) * 100);
     if (pct >= 80) setTimeout(boom, 160);
     const breakdown = Object.keys(s.cats).map(cat => {
