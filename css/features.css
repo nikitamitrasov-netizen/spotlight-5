@@ -679,3 +679,12 @@ html[data-theme="light"] .lesson-rail{ box-shadow:0 18px 40px -30px rgba(40,50,8
 @media (min-width:1200px){
   body.is-mobile-home .mh-grid{ grid-template-columns:repeat(4,minmax(0,1fr)); }
 }
+
+.mh-card{ cursor:pointer; }
+@media (min-width:821px){
+  body.is-mobile-home .mh-card:hover{
+    transform:translateY(-3px);
+    border-color:var(--mc-45,var(--line));
+    box-shadow:0 24px 44px -30px rgba(0,0,0,.9);
+  }
+}

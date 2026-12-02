@@ -2628,6 +2628,7 @@
     TOTAL_LEAVES: TOTAL_LEAVES,
     openLeaf: openLeaf,
     openLesson: openLesson,
+    setView: setView,
     readWritings: readWritings,
     deleteWriting: deleteWriting,
     openCards: openCards,

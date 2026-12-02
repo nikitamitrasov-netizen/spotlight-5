@@ -1741,7 +1741,7 @@
     });
     $('[data-next-route]', hero).addEventListener('click', () => {
       if (last) openRoute();
-      else { const h = document.querySelector('#brandHome'); if (h) h.click(); }
+      else if (SP5.setView) SP5.setView('map');
     });
   }
 
