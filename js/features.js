@@ -768,7 +768,12 @@
       task_type: cat,
       task_id: String(q.q || '').slice(0, 110),
       correct: ok,
-      meta: { final: !!s.final }
+      meta: {
+        final: !!s.final,
+        question: String(q.q || '').slice(0, 300),
+        chosen: String(q.options[chosen] == null ? '' : q.options[chosen]).slice(0, 160),
+        answer: String(q.options[q.correct] == null ? '' : q.options[q.correct]).slice(0, 160)
+      }
     });
     if (!s.cats[cat]) s.cats[cat] = { ok: 0, total: 0 };
     s.cats[cat].total++;

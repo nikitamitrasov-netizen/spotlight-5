@@ -215,6 +215,7 @@
   let selectedClassId = null;
   let teacherTab = 'overview';
   let teacherState = null;
+  let selectedStudentKey = null;
 
   function ensureModal() {
     if (modal) return modal;
@@ -338,7 +339,7 @@
           '<span class="teacher-sub">' + esc(selected.code) + ' · ' + esc(session.user.email || '') + '</span></div>' +
         '<div class="teacher-top-actions">' +
           '<button class="sp5-btn" type="button" id="teacherRefresh">Обновить</button>' +
-          '<button class="sp5-btn" type="button" id="teacherCsv">CSV</button>' +
+          '<button class="sp5-btn" type="button" id="teacherExcel">Скачать Excel</button>' +
           '<button class="sp5-btn" type="button" id="teacherLogout">Выйти</button>' +
         '</div>' +
       '</div>' +
@@ -354,6 +355,7 @@
         '<button class="teacher-tab is-active" type="button" data-teacher-tab="overview">Обзор</button>' +
         '<button class="teacher-tab" type="button" data-teacher-tab="students">Ученики</button>' +
         '<button class="teacher-tab" type="button" data-teacher-tab="modules">Модули</button>' +
+        '<button class="teacher-tab" type="button" data-teacher-tab="errors">Ошибки</button>' +
         '<button class="teacher-tab" type="button" data-teacher-tab="events">События</button>' +
       '</div>' +
       '<div id="teacherReport"><div class="teacher-loading">Считаем отчёт…</div></div>';
@@ -373,9 +375,7 @@
       const current = classes.find(c => c.id === selectedClassId) || selected;
       loadReport(client, current);
     });
-    $('#teacherCsv', body).addEventListener('click', () => {
-      if (teacherState) downloadCsv(teacherState.cls, teacherState.rows);
-    });
+    $('#teacherExcel', body).addEventListener('click', exportExcel);
     $$('[data-teacher-tab]', body).forEach(btn => btn.addEventListener('click', () => {
       teacherTab = btn.dataset.teacherTab;
       $$('[data-teacher-tab]', body).forEach(b => b.classList.toggle('is-active', b === btn));
@@ -488,17 +488,19 @@
     const cats = new Map();
     const lessonsDone = new Set();
     const tests = [];
+    const errors = [];
     const nameByCode = new Map();
     rows.forEach(e => {
       const name = eventName(e);
       if (name && e.student_code) nameByCode.set(e.student_code, name);
     });
+    const keyFor = e => (eventName(e) || nameByCode.get(e.student_code) || e.student_code || 'unknown').toLowerCase();
 
     const ensureStudent = e => {
       const name = eventName(e) || nameByCode.get(e.student_code) || '';
       const key = (name || e.student_code || 'unknown').toLowerCase();
       if (!students.has(key)) {
-        students.set(key, { name: name || '', code: e.student_code || '', lessons: new Set(), tests: [], last: e.created_at, events: 0 });
+        students.set(key, { key: key, name: name || '', code: e.student_code || '', lessons: new Set(), tests: [], errors: 0, last: e.created_at, events: 0 });
       }
       const st = students.get(key);
       st.events++;
@@ -522,6 +524,11 @@
         const c = cats.get(key);
         c.total++;
         if (e.correct) c.ok++;
+        else { st.errors++; errors.push(e); }
+      }
+      if (e.event_type === 'practice_answer' && e.correct === false) {
+        st.errors++;
+        errors.push(e);
       }
       const mod = e.module || '';
       if (mod) {
@@ -547,6 +554,58 @@
       return;
     }
 
+    if (teacherTab === 'studentDetail' && selectedStudentKey) {
+      const st = students.get(selectedStudentKey);
+      if (!st) {
+        teacherTab = 'students';
+        selectedStudentKey = null;
+      } else {
+        const myErrors = errors.filter(e => keyFor(e) === st.key);
+        const byModule = new Map();
+        st.lessons.forEach(key => {
+          const [mod, code] = key.split('|');
+          if (!byModule.has(mod)) byModule.set(mod, []);
+          byModule.get(mod).push(code);
+        });
+        const errorRows = myErrors.slice(0, 150).map(e => {
+          const m = e.metadata || {};
+          return '<tr><td>' + esc(e.module || '—') + '</td><td>' + esc(e.task_type || '—') + '</td>' +
+            '<td class="teacher-question">' + esc(m.question || e.task_id || '—') + '</td>' +
+            '<td class="is-bad">' + esc(m.chosen || '—') + '</td><td class="is-ok">' + esc(m.answer || '—') + '</td>' +
+            '<td>' + fmtDate(e.created_at) + '</td></tr>';
+        }).join('');
+        const testRows = st.tests.slice(0, 20).map(t =>
+          '<div class="teacher-recent"><b>' + esc(t.module || 'Тест') + '</b><span>' + fmtDate(t.created_at) + '</span>' +
+          '<strong>' + t.score + ' / ' + t.total + '</strong></div>').join('');
+        host.innerHTML =
+          '<div class="teacher-detail-head"><button class="sp5-btn" type="button" data-teacher-back>← Все ученики</button>' +
+            '<div><h3>' + esc(st.name || 'Без имени') + '</h3><span>' + esc(st.code) + '</span></div>' +
+          '</div>' +
+          '<div class="teacher-kpis teacher-kpis-sm">' +
+            '<div><b>' + st.lessons.size + ' <small>/ ' + TOTAL_LESSONS + '</small></b><span>уроков завершено</span></div>' +
+            '<div><b>' + st.tests.length + '</b><span>тестов</span></div>' +
+            '<div><b>' + (avgOf(st.tests) == null ? '—' : avgOf(st.tests) + '%') + '</b><span>средний результат</span></div>' +
+            '<div><b>' + st.errors + '</b><span>ошибок</span></div>' +
+          '</div>' +
+          '<div class="teacher-columns">' +
+            '<div class="teacher-section"><div class="teacher-section-head"><h3>Ошибки</h3><span>Что выбрал и что было верно</span></div>' +
+              '<div class="teacher-table-wrap"><table class="teacher-table teacher-errors-table"><thead><tr><th>Модуль</th><th>Тип</th><th>Вопрос</th><th>Ответ</th><th>Верно</th><th>Когда</th></tr></thead><tbody>' +
+              (errorRows || '<tr><td colspan="6">Ошибок нет — отличный результат.</td></tr>') + '</tbody></table></div></div>' +
+            '<div class="teacher-section"><div class="teacher-section-head"><h3>Уроки по модулям</h3><span>Что уже закрыто</span></div>' +
+              '<div class="teacher-recents">' + (Array.from(byModule.entries()).map(([mod, lessons]) =>
+                '<div class="teacher-recent"><b>' + esc(mod) + '</b><span>' + esc(lessons.join(', ')) + '</span><strong>' + lessons.length + '</strong></div>'
+              ).join('') || '<span class="sp5-muted">Пока нет завершённых уроков.</span>') + '</div>' +
+              '<h4 class="teacher-subhead">Тесты</h4><div class="teacher-recents">' + (testRows || '<span class="sp5-muted">Тестов пока нет.</span>') + '</div></div>' +
+          '</div>';
+        $('[data-teacher-back]', host).addEventListener('click', () => {
+          teacherTab = 'students';
+          selectedStudentKey = null;
+          renderTeacherReport();
+        });
+        return;
+      }
+    }
+
     const kpis =
       '<div class="teacher-kpis">' +
         '<div><b>' + students.size + '</b><span>учеников</span></div>' +
@@ -557,16 +616,22 @@
 
     if (teacherTab === 'students') {
       const list = Array.from(students.values()).sort((a, b) => (b.last || '').localeCompare(a.last || ''));
-      host.innerHTML = '<div class="teacher-section"><div class="teacher-section-head"><h3>Ученики</h3><span>Кто подключился и что успел</span></div>' +
-        '<div class="teacher-table-wrap"><table class="teacher-table teacher-students"><thead><tr><th>Ученик</th><th>Уроки</th><th>Тесты</th><th>Средний</th><th>Был(а)</th></tr></thead><tbody>' +
+      host.innerHTML = '<div class="teacher-section"><div class="teacher-section-head"><h3>Ученики</h3><span>Нажмите на строку — откроются ошибки</span></div>' +
+        '<div class="teacher-table-wrap"><table class="teacher-table teacher-students"><thead><tr><th>Ученик</th><th>Уроки</th><th>Тесты</th><th>Средний</th><th>Ошибки</th><th>Был(а)</th></tr></thead><tbody>' +
         list.map(st => {
           const p = percent(st.lessons.size, TOTAL_LESSONS);
-          return '<tr><td><b>' + esc(st.name || 'Без имени') + '</b><span class="teacher-code">' + esc(st.code) + '</span></td>' +
+          return '<tr class="teacher-row-click" data-student-key="' + esc(st.key) + '"><td><b>' + esc(st.name || 'Без имени') + '</b><span class="teacher-code">' + esc(st.code) + '</span></td>' +
             '<td><div class="teacher-score-cell"><b>' + st.lessons.size + ' / ' + TOTAL_LESSONS + '</b><i><em style="width:' + p + '%"></em></i></div></td>' +
             '<td>' + st.tests.length + '</td><td>' + (avgOf(st.tests) == null ? '—' : avgOf(st.tests) + '%') + '</td>' +
+            '<td><b class="' + (st.errors ? 'is-bad' : 'is-ok') + '">' + st.errors + '</b></td>' +
             '<td>' + fmtDate(st.last) + '</td></tr>';
         }).join('') + '</tbody></table></div></div>' +
-        '<div class="teacher-note">Если ученик не ввёл имя, показывается его случайный код. Имя можно изменить только в браузере ученика.</div>';
+        '<div class="teacher-note">Нажмите на ученика, чтобы увидеть все его ошибки: вопрос, выбранный ответ и правильный вариант. Если имени нет — показывается случайный код.</div>';
+      $$('[data-student-key]', host).forEach(row => row.addEventListener('click', () => {
+        selectedStudentKey = row.dataset.studentKey;
+        teacherTab = 'studentDetail';
+        renderTeacherReport();
+      }));
       return;
     }
 
@@ -581,6 +646,21 @@
             '<td><div class="teacher-score-cell"><b>' + (answerPct == null ? '—' : answerPct + '%') + '</b><i><em style="width:' + (answerPct || 0) + '%"></em></i></div></td></tr>';
         }).join('') + '</tbody></table></div></div>' +
         '<div class="teacher-note">«Верно» — доля правильных ответов в тестовых вопросах модуля.</div>';
+      return;
+    }
+
+    if (teacherTab === 'errors') {
+      const errorRows = errors.slice(0, 250).map(e => {
+        const m = e.metadata || {};
+        return '<tr><td><b>' + esc(studentLabel(e)) + '</b></td><td>' + esc(e.module || '—') + '</td>' +
+          '<td>' + esc(e.task_type || '—') + '</td><td class="teacher-question">' + esc(m.question || e.task_id || '—') + '</td>' +
+          '<td class="is-bad">' + esc(m.chosen || '—') + '</td><td class="is-ok">' + esc(m.answer || '—') + '</td>' +
+          '<td>' + fmtDate(e.created_at) + '</td></tr>';
+      }).join('');
+      host.innerHTML = '<div class="teacher-section"><div class="teacher-section-head"><h3>Ошибки класса</h3><span>Все неверные ответы, где сохранён выбор</span></div>' +
+        '<div class="teacher-table-wrap"><table class="teacher-table teacher-errors-table"><thead><tr><th>Ученик</th><th>Модуль</th><th>Тип</th><th>Вопрос</th><th>Ответ ученика</th><th>Верный ответ</th><th>Когда</th></tr></thead><tbody>' +
+        (errorRows || '<tr><td colspan="7">Ошибок нет.</td></tr>') + '</tbody></table></div></div>' +
+        '<div class="teacher-note">Для старых событий, записанных до обновления, выбранный ответ не сохранялся — будет «—». Новые ответы сохраняют вопрос, выбор ученика и правильный вариант.</div>';
       return;
     }
 
@@ -621,6 +701,150 @@
           (catRows || '<span class="sp5-muted">Пока нет ответов.</span>') + '</div></div>' +
       '</div>' +
       '<div class="teacher-note">Средний результат считается по завершённым тестам. «Уроки» — уникальные завершённые уроки, «Тесты» — завершённые тесты, включая итоговый.</div>';
+  }
+
+  function exportRows(rows) {
+    const nameByCode = new Map();
+    rows.forEach(e => {
+      if (eventName(e) && e.student_code) nameByCode.set(e.student_code, eventName(e));
+    });
+    const nameFor = e => eventName(e) || nameByCode.get(e.student_code) || '';
+    const keyFor = e => (nameFor(e) || e.student_code || 'unknown').toLowerCase();
+    const students = new Map();
+    const modules = new Map();
+    const errors = [];
+    const tests = [];
+
+    rows.forEach(e => {
+      const name = nameFor(e);
+      const key = (name || e.student_code || 'unknown').toLowerCase();
+      if (!students.has(key)) students.set(key, {
+        key, name, code: e.student_code || '', lessons: new Set(), tests: [], errors: 0, last: e.created_at
+      });
+      const st = students.get(key);
+      if (e.created_at > st.last) st.last = e.created_at;
+      if (e.event_type === 'lesson_complete') st.lessons.add((e.module || '') + '|' + (e.lesson_code || ''));
+      if (e.event_type === 'test_complete') { st.tests.push(e); tests.push(e); }
+      if ((e.event_type === 'test_answer' || e.event_type === 'practice_answer') && e.correct === false) {
+        st.errors++;
+        errors.push(e);
+      }
+      if (e.module) {
+        if (!modules.has(e.module)) modules.set(e.module, { students: new Set(), lessons: new Set(), tests: [], answers: 0, ok: 0 });
+        const m = modules.get(e.module);
+        m.students.add(name || e.student_code);
+        if (e.event_type === 'lesson_complete') m.lessons.add(e.lesson_code || '');
+        if (e.event_type === 'test_complete') m.tests.push(e);
+        if (e.event_type === 'test_answer') { m.answers++; if (e.correct) m.ok++; }
+      }
+    });
+
+    const avg = list => list.length
+      ? Math.round(list.reduce((sum, t) => sum + (Number(t.total) ? Number(t.score) / Number(t.total) : 0), 0) / list.length * 100)
+      : null;
+    return { students, modules, errors, tests, avg, nameFor, keyFor };
+  }
+
+  function loadXlsx() {
+    if (window.XLSX) return Promise.resolve(window.XLSX);
+    return new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+      s.onload = () => window.XLSX ? resolve(window.XLSX) : reject(new Error('XLSX не загрузился'));
+      s.onerror = () => reject(new Error('XLSX не загрузился'));
+      document.head.appendChild(s);
+    });
+  }
+
+  async function exportExcel() {
+    if (!teacherState) { toast('Сначала загрузите отчёт'); return; }
+    const btn = $('#teacherExcel');
+    const old = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = 'Готовим Excel…'; }
+    try {
+      const XLSX = await loadXlsx();
+      const data = exportRows(teacherState.rows);
+      const cls = teacherState.cls;
+      const wb = XLSX.utils.book_new();
+
+      const summary = [
+        ['Spotlight 5 — отчёт класса'],
+        ['Класс', cls.name],
+        ['Код класса', cls.code],
+        ['Дата отчёта', new Date().toLocaleString('ru-RU')],
+        [],
+        ['Учеников', data.students.size],
+        ['Завершено уроков (уникальных)', data.students.size ? Array.from(data.students.values()).reduce((s, x) => s + x.lessons.size, 0) : 0],
+        ['Всего уроков в курсе', TOTAL_LESSONS],
+        ['Тестов пройдено', data.tests.length],
+        ['Средний результат тестов, %', data.avg == null ? '—' : data.avg],
+        ['Неверных ответов', data.errors.length]
+      ];
+      const wsSummary = XLSX.utils.aoa_to_sheet(summary);
+      wsSummary['!cols'] = [{ wch: 36 }, { wch: 28 }];
+      XLSX.utils.book_append_sheet(wb, wsSummary, 'Сводка');
+
+      const studentRows = [['Ученик', 'Код', 'Уроков завершено', 'Всего уроков', 'Тестов', 'Средний %', 'Ошибок', 'Последняя активность']];
+      Array.from(data.students.values()).sort((a, b) => (a.name || a.code).localeCompare(b.name || b.code, 'ru')).forEach(st => {
+        studentRows.push([st.name || 'Без имени', st.code, st.lessons.size, TOTAL_LESSONS, st.tests.length, data.avg(st.tests), st.errors, fmtDate(st.last)]);
+      });
+      const wsStudents = XLSX.utils.aoa_to_sheet(studentRows);
+      wsStudents['!cols'] = [{ wch: 22 }, { wch: 16 }, { wch: 16 }, { wch: 12 }, { wch: 9 }, { wch: 11 }, { wch: 9 }, { wch: 18 }];
+      wsStudents['!autofilter'] = { ref: 'A1:H' + studentRows.length };
+      XLSX.utils.book_append_sheet(wb, wsStudents, 'Ученики');
+
+      const errorRows = [['Ученик', 'Код', 'Модуль', 'Тип задания', 'Вопрос', 'Ответ ученика', 'Правильный ответ', 'Когда']];
+      data.errors.forEach(e => {
+        const m = e.metadata || {};
+        errorRows.push([
+          data.nameFor(e) || 'Без имени', e.student_code || '', e.module || '', e.task_type || '',
+          m.question || e.task_id || '—', m.chosen || '—', m.answer || '—', fmtDate(e.created_at)
+        ]);
+      });
+      const wsErrors = XLSX.utils.aoa_to_sheet(errorRows.length > 1 ? errorRows : [errorRows[0], ['Ошибок нет']]);
+      wsErrors['!cols'] = [{ wch: 20 }, { wch: 14 }, { wch: 18 }, { wch: 14 }, { wch: 52 }, { wch: 24 }, { wch: 24 }, { wch: 18 }];
+      wsErrors['!autofilter'] = { ref: 'A1:H' + Math.max(2, errorRows.length) };
+      XLSX.utils.book_append_sheet(wb, wsErrors, 'Ошибки');
+
+      const testRows = [['Ученик', 'Код', 'Модуль', 'Балл', 'Всего', 'Процент', 'Когда']];
+      data.tests.slice().sort((a, b) => (b.created_at || '').localeCompare(a.created_at || '')).forEach(t => {
+        testRows.push([data.nameFor(t) || 'Без имени', t.student_code || '', t.module || '', t.score, t.total, t.total ? Math.round(t.score / t.total * 100) : '—', fmtDate(t.created_at)]);
+      });
+      const wsTests = XLSX.utils.aoa_to_sheet(testRows);
+      wsTests['!cols'] = [{ wch: 22 }, { wch: 15 }, { wch: 18 }, { wch: 8 }, { wch: 8 }, { wch: 10 }, { wch: 18 }];
+      wsTests['!autofilter'] = { ref: 'A1:G' + Math.max(1, testRows.length) };
+      XLSX.utils.book_append_sheet(wb, wsTests, 'Тесты');
+
+      const moduleRows = [['Модуль', 'Учеников', 'Уроков завершено', 'Тестов', 'Средний %', 'Верно %']];
+      Array.from(data.modules.entries()).forEach(([name, m]) => {
+        moduleRows.push([name, m.students.size, m.lessons.size, m.tests.length, data.avg(m.tests), m.answers ? Math.round(m.ok / m.answers * 100) : '—']);
+      });
+      const wsModules = XLSX.utils.aoa_to_sheet(moduleRows);
+      wsModules['!cols'] = [{ wch: 24 }, { wch: 10 }, { wch: 16 }, { wch: 9 }, { wch: 11 }, { wch: 10 }];
+      XLSX.utils.book_append_sheet(wb, wsModules, 'Модули');
+
+      const eventRows = [['Когда', 'Ученик', 'Событие', 'Модуль', 'Урок', 'Тип задания', 'Вопрос', 'Ответ ученика', 'Правильный ответ', 'Верно']];
+      teacherState.rows.forEach(e => {
+        const m = e.metadata || {};
+        eventRows.push([
+          fmtDate(e.created_at), eventName(e) || e.student_code || '', EVENT_LABELS[e.event_type] || e.event_type,
+          e.module || '', e.lesson_code || '', e.task_type || '', m.question || e.task_id || '',
+          m.chosen || '', m.answer || '', e.correct === true ? 'да' : e.correct === false ? 'нет' : ''
+        ]);
+      });
+      const wsEvents = XLSX.utils.aoa_to_sheet(eventRows);
+      wsEvents['!cols'] = [{ wch: 17 }, { wch: 20 }, { wch: 22 }, { wch: 18 }, { wch: 8 }, { wch: 14 }, { wch: 50 }, { wch: 24 }, { wch: 24 }, { wch: 8 }];
+      wsEvents['!autofilter'] = { ref: 'A1:J' + Math.max(1, eventRows.length) };
+      XLSX.utils.book_append_sheet(wb, wsEvents, 'Все события');
+
+      XLSX.writeFile(wb, 'spotlight5-' + (cls.code || 'class') + '.xlsx');
+      toast('Excel-отчёт скачан');
+    } catch (e) {
+      toast('Excel не загрузился — скачиваю CSV');
+      if (teacherState) downloadCsv(teacherState.cls, teacherState.rows);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = old || 'Скачать Excel'; }
+    }
   }
 
   function downloadCsv(cls, rows) {

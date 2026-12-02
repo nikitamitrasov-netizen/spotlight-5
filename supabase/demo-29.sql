@@ -92,7 +92,14 @@ begin
         values
           (v_class, 'DEMO-6G-2026', 'DEMO-' || lpad(v_student::text, 2, '0'),
            'test_answer', v_module_name, v_task_type, 'demo-' || v_module || '-' || v_q,
-           v_correct, jsonb_build_object('student_name', v_name, 'demo', true),
+           v_correct,
+           jsonb_build_object(
+             'student_name', v_name,
+             'demo', true,
+             'question', v_module_name || ' · задание ' || v_q,
+             'chosen', case when v_correct then 'Верный вариант' else 'Неверный вариант' end,
+             'answer', 'Правильный вариант'
+           ),
            v_base + (v_module * 10) * interval '1 hour' + v_q * interval '2 minutes');
       end loop;
 
