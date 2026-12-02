@@ -283,6 +283,7 @@
         '<span class="node-card">' +
           '<span class="node-icon">' + n.icon + '</span>' +
           '<span class="node-copy">' +
+            '<span class="node-module-label">' + esc(n.label) + '</span>' +
             '<span class="node-title">' + esc(n.title) + '</span>' +
             '<span class="node-ru">' + esc(n.ru) + '</span>' +
             (lessonCount ? '<span class="node-lessons">' + lessonCount + ' ' + (lessonCount === 1 ? 'урок' : lessonCount < 5 ? 'урока' : 'уроков') + '</span>' : '') +
@@ -691,12 +692,12 @@
     parts.push('<button class="crumb" type="button" data-crumb="root">' + icon('grid') + '<span>Вся карта</span></button>');
     if (n.type === 'branch') {
       parts.push('<span class="crumb-sep">›</span>');
-      parts.push('<button class="crumb" type="button" data-crumb="' + mod.id + '" style="--mc:' + mod.color + '"><span class="dot"></span><span>' + esc(mod.title) + '</span></button>');
+      parts.push('<button class="crumb" type="button" data-crumb="' + mod.id + '" style="--mc:' + mod.color + '"><span class="dot"></span><span>' + esc(mod.label + ' · ' + mod.title) + '</span></button>');
       parts.push('<span class="crumb-sep">›</span>');
       parts.push('<span class="crumb is-current" style="--mc:' + mod.color + '"><span>' + esc(n.title) + '</span></span>');
     } else {
       parts.push('<span class="crumb-sep">›</span>');
-      parts.push('<span class="crumb is-current" style="--mc:' + mod.color + '"><span class="dot"></span><span>' + esc(mod.title) + '</span></span>');
+      parts.push('<span class="crumb is-current" style="--mc:' + mod.color + '"><span class="dot"></span><span>' + esc(mod.label + ' · ' + mod.title) + '</span></span>');
     }
     crumbs.innerHTML = parts.join('');
     crumbs.classList.add('is-visible');
@@ -721,6 +722,7 @@
       b.innerHTML =
         '<span class="mh-num">' + esc(m.badge) + '</span>' +
         '<span class="mh-icon">' + m.icon + '</span>' +
+        '<span class="mh-module-label">' + esc(m.label) + '</span>' +
         '<span class="mh-title">' + esc(m.title) + '</span>' +
         '<span class="mh-ru">' + esc(m.ru) + '</span>' +
         '<span class="mh-meta">' + meta + '</span>' +
@@ -863,7 +865,7 @@
     rail.style.setProperty('--mc', mod.color);
     applyColor(rail, mod.color);
     const kicker = $('#lessonRailKicker');
-    if (kicker) kicker.textContent = 'Уроки · ' + mod.badge;
+    if (kicker) kicker.textContent = mod.label + ' · уроки';
     scroll.innerHTML = list.map(lesson => {
       const done = state.progress.has(lessonKey(mod, lesson));
       const active = state.lessonCode === lesson.code;
