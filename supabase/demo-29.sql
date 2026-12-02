@@ -15,6 +15,8 @@ declare
   v_lesson_code text;
   v_task_type text;
   v_correct boolean;
+  v_answer text;
+  v_chosen text;
   v_base timestamptz;
 begin
   insert into public.classes (owner_id, code, name)
@@ -87,6 +89,20 @@ begin
         end;
         v_correct := ((v_q + v_student * 5 + v_module * 3) % 20) < v_score;
 
+        if v_task_type = 'vocab' then
+          v_answer := 'teacher';
+          v_chosen := case when v_correct then v_answer else 'pencil' end;
+        elsif v_task_type = 'grammar' then
+          v_answer := 'is';
+          v_chosen := case when v_correct then v_answer else 'are' end;
+        elsif v_task_type = 'reading' then
+          v_answer := 'True';
+          v_chosen := case when v_correct then v_answer else 'False' end;
+        else
+          v_answer := 'школа';
+          v_chosen := case when v_correct then v_answer else 'учитель' end;
+        end if;
+
         insert into public.events
           (class_id, class_code, student_code, event_type, module, task_type, task_id, correct, metadata, created_at)
         values
@@ -96,9 +112,9 @@ begin
            jsonb_build_object(
              'student_name', v_name,
              'demo', true,
-             'question', v_module_name || ' · задание ' || v_q,
-             'chosen', case when v_correct then 'Верный вариант' else 'Неверный вариант' end,
-             'answer', 'Правильный вариант'
+             'question', v_module_name || ' · ' || v_task_type || ' · задание ' || v_q,
+             'chosen', v_chosen,
+             'answer', v_answer
            ),
            v_base + (v_module * 10) * interval '1 hour' + v_q * interval '2 minutes');
       end loop;
