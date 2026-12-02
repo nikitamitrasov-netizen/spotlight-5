@@ -1,5 +1,5 @@
 /* Spotlight 5 — offline cache */
-const CACHE = 'sp5-v35';
+const CACHE = 'sp5-v36';
 const ASSETS = [
   './',
   'index.html',
@@ -23,6 +23,8 @@ const ASSETS = [
   'js/extras-3.js',
   'js/app.js',
   'js/features.js',
+  'js/supabase-config.js',
+  'js/analytics.js',
   'manifest.webmanifest',
   'assets/icon-192.png',
   'assets/icon-512.png',

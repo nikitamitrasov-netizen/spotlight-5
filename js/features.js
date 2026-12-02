@@ -21,6 +21,10 @@
   let deferredPrompt = null;
 
   /* ---------------------------------------------------------------- utils */
+  function track(event, detail) {
+    if (window.SP5_ANALYTICS && SP5_ANALYTICS.track) SP5_ANALYTICS.track(event, detail);
+  }
+
   function readJSON(key, fallback) {
     try {
       const raw = localStorage.getItem(key);
@@ -321,6 +325,8 @@
       '<div class="sp5-actions">' +
         '<button class="sp5-btn primary" type="button" data-open-dash-test>' + icon('target') + 'Пройти тест</button>' +
         '<button class="sp5-btn" type="button" data-final-test>' + icon('target') + 'Итоговый тест · 50</button>' +
+        '<button class="sp5-btn" type="button" data-teacher>' + icon('grid') + 'Кабинет учителя</button>' +
+        '<button class="sp5-btn" type="button" data-join-class>' + icon('check') + 'Подключить класс</button>' +
         '<button class="sp5-btn" type="button" data-route>' + icon('sparkles') + '5 минут</button>' +
         '<button class="sp5-btn" type="button" data-game>' + icon('grid') + 'Игра 2 минуты</button>' +
         '<button class="sp5-btn" type="button" data-speaking>' + icon('mic') + 'Говорение</button>' +
@@ -330,8 +336,9 @@
         (deferredPrompt ? '<button class="sp5-btn" type="button" data-install>' + icon('download') + 'Установить приложение</button>' : '') +
         '<button class="sp5-btn danger" type="button" data-reset>Сбросить прогресс</button>' +
       '</div>' +
-      '<p class="dash-note">Данные хранятся только в этом браузере: сервер не получает ни имена, ни результаты. CSV можно открыть в Excel и передать учителю. ' +
-      'Ссылка для телефона: <b>' + esc(location.href) + '</b></p>';
+      '<p class="dash-note">Прогресс хранится в этом браузере. Если открыт класс, обезличенные события без имён отправляются в Supabase для отчёта учителю. ' +
+      (window.SP5_ANALYTICS && SP5_ANALYTICS.getClassCode ? 'Класс: <b>' + esc(SP5_ANALYTICS.getClassCode()) + '</b>. ' : 'Класс не подключён. ') +
+      'CSV можно открыть в Excel и передать учителю. Ссылка для телефона: <b>' + esc(location.href) + '</b></p>';
 
     const nameInput = $('#studentName', body);
     if (nameInput) {
@@ -378,6 +385,17 @@
     if (finalTestBtn) finalTestBtn.addEventListener('click', () => {
       closeModal(dashModal);
       openFinalTest();
+    });
+    const teacherBtn = $('[data-teacher]', body);
+    if (teacherBtn) teacherBtn.addEventListener('click', () => {
+      if (window.SP5_ANALYTICS && SP5_ANALYTICS.openTeacher) {
+        closeModal(dashModal);
+        SP5_ANALYTICS.openTeacher();
+      }
+    });
+    const joinClassBtn = $('[data-join-class]', body);
+    if (joinClassBtn) joinClassBtn.addEventListener('click', () => {
+      if (window.SP5_ANALYTICS && SP5_ANALYTICS.askClassCode) SP5_ANALYTICS.askClassCode();
     });
     const speakBtn = $('[data-speaking]', body);
     if (speakBtn) speakBtn.addEventListener('click', () => {
@@ -672,6 +690,7 @@
     state.test = {
       mod: exam, qs: qs, i: 0, score: 0, answered: false, wrong: 0, cats: {}, final: true
     };
+    track('test_start', { module: 'Exam prep', task_type: 'test', meta: { final: true, total: qs.length } });
     closeAllSp5();
     renderTest();
     openModal(testModal);
@@ -688,7 +707,8 @@
     if (!mod) return;
     const qs = buildTest(mod);
     if (!qs.length) { SP5.toast('Для этого модуля пока нет вопросов'); return; }
-    state.test = { mod: mod, qs: qs, i: 0, score: 0, answered: false, wrong: 0, cats: {} };
+    state.test = { mod: mod, qs: qs, i: 0, score: 0, answered: false, wrong: 0, cats: {}, final: false };
+    track('test_start', { module: mod.title, task_type: 'test', meta: { final: false, total: qs.length } });
     closeAllSp5();
     renderTest();
     openModal(testModal);
@@ -738,6 +758,13 @@
     });
     const ok = chosen === q.correct;
     const cat = q.cat || 'other';
+    track('test_answer', {
+      module: s.final ? 'Exam prep' : s.mod.title,
+      task_type: cat,
+      task_id: String(q.q || '').slice(0, 110),
+      correct: ok,
+      meta: { final: !!s.final }
+    });
     if (!s.cats[cat]) s.cats[cat] = { ok: 0, total: 0 };
     s.cats[cat].total++;
     if (!ok) {
@@ -779,8 +806,16 @@
       cats: s.cats
     });
     writeJSON('sp5.tests', list.slice(-80));
-    document.dispatchEvent(new CustomEvent('sp5:test-done', { detail: { module: s.mod.title, final: !!s.final } }));
     const pct = Math.round((s.score / s.qs.length) * 100);
+    track('test_complete', {
+      module: s.final ? 'Exam prep' : s.mod.title,
+      task_type: 'test',
+      score: s.score,
+      total: s.qs.length,
+      correct: pct >= 80,
+      meta: { final: !!s.final, cats: s.cats }
+    });
+    document.dispatchEvent(new CustomEvent('sp5:test-done', { detail: { module: s.mod.title, final: !!s.final } }));
     if (pct >= 80) setTimeout(boom, 160);
     const breakdown = Object.keys(s.cats).map(cat => {
       const c = s.cats[cat];

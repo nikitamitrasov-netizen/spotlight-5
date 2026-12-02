@@ -688,3 +688,43 @@ html[data-theme="light"] .lesson-rail{ box-shadow:0 18px 40px -30px rgba(40,50,8
     box-shadow:0 24px 44px -30px rgba(0,0,0,.9);
   }
 }
+
+/* teacher cabinet */
+#teacherModal .modal-box{ width:min(840px,100%); }
+#teacherBody{ max-height:min(78vh,780px); overflow-y:auto; }
+.teacher-loading,.teacher-error{ padding:14px; border:1px solid var(--line); border-radius:10px; font-size:11px; color:var(--muted); }
+.teacher-error{ color:#ff8a9a; border-color:rgba(255,138,154,.35); }
+.teacher-setup{ padding:15px; border:1px solid var(--line); border-radius:12px; background:var(--card); }
+.teacher-setup h3,.teacher-create h3{ margin:7px 0; font-size:15px; color:var(--ink); }
+.teacher-setup p,.teacher-create p{ font-size:11px; line-height:1.55; color:var(--ink-soft); }
+.teacher-setup code{ font-family:ui-monospace,Consolas,monospace; font-size:10px; }
+.teacher-badge{ display:inline-flex; height:20px; align-items:center; padding:0 7px; border-radius:6px; border:1px solid var(--line); background:var(--card-2); color:var(--muted); font-size:8px; font-weight:800; letter-spacing:.08em; text-transform:uppercase; }
+.teacher-login,.teacher-create{ display:flex; flex-direction:column; gap:9px; max-width:430px; }
+.teacher-field{ display:flex; flex-direction:column; gap:4px; font-size:9px; font-weight:800; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
+.teacher-field input,.teacher-field select{ height:36px; padding:0 10px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--ink); font:inherit; font-size:11px; outline:none; }
+.teacher-field input:focus,.teacher-field select:focus{ border-color:var(--accent); box-shadow:0 0 0 2px var(--mc-14,transparent); }
+.teacher-hint{ margin:2px 0 0; font-size:9.5px; line-height:1.45; color:var(--muted); }
+.teacher-top{ display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:10px; }
+.teacher-top > div{ display:flex; align-items:center; gap:8px; font-size:10px; color:var(--muted); }
+.teacher-classbar{ display:flex; align-items:flex-end; gap:8px; margin-bottom:9px; }
+.teacher-classbar .teacher-field{ flex:1; }
+.teacher-link{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 10px; border:1px solid var(--line); border-radius:9px; background:var(--card); font-size:9.5px; color:var(--muted); }
+.teacher-link code{ flex:1; min-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-family:ui-monospace,Consolas,monospace; color:var(--ink-soft); }
+.teacher-stats{ display:grid; grid-template-columns:repeat(4,1fr); gap:7px; margin:12px 0; }
+.teacher-stats > div{ padding:10px; border:1px solid var(--line); border-radius:9px; background:var(--card); }
+.teacher-stats b{ display:block; font-size:19px; color:var(--ink); line-height:1.1; }
+.teacher-stats span{ display:block; margin-top:4px; font-size:8px; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; }
+.teacher-section{ margin-top:13px; }
+.teacher-section h3{ margin:0 0 6px; font-size:11px; color:var(--ink); }
+.teacher-table{ width:100%; border-collapse:collapse; font-size:10px; }
+.teacher-table th,.teacher-table td{ padding:6px 7px; border-bottom:1px solid var(--line); text-align:left; }
+.teacher-table th{ color:var(--muted); font-size:8px; text-transform:uppercase; letter-spacing:.05em; }
+.teacher-table td:nth-child(n+2),.teacher-table th:nth-child(n+2){ text-align:right; }
+.teacher-cats{ display:flex; flex-wrap:wrap; gap:6px; }
+.teacher-cat{ display:flex; gap:7px; padding:6px 8px; border:1px solid var(--line); border-radius:7px; background:var(--card); font-size:9.5px; }
+.teacher-cat span{ color:var(--muted); }
+.teacher-events{ display:flex; flex-direction:column; gap:4px; }
+.teacher-event{ display:flex; gap:8px; font-size:9.5px; color:var(--muted); }
+.teacher-event b{ color:var(--ink-soft); min-width:62px; }
+.teacher-actions{ display:flex; gap:7px; margin-top:12px; }
+@media (max-width:560px){ .teacher-stats{ grid-template-columns:1fr 1fr; } .teacher-classbar{ flex-direction:column; align-items:stretch; } }

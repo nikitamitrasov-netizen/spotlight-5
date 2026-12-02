@@ -809,6 +809,10 @@
   /* =====================================================================
      Textbook lessons: 1a–1f + Progress Check
      ===================================================================== */
+  function trackEvent(event, detail) {
+    if (window.SP5_ANALYTICS && SP5_ANALYTICS.track) SP5_ANALYTICS.track(event, detail);
+  }
+
   function lessonKey(mod, lesson) {
     return 'lesson:' + mod.data.title + '|' + lesson.code;
   }
@@ -1283,6 +1287,7 @@
     NODES.forEach(n => n.el.classList.remove('is-active'));
     mod.el.classList.add('is-active');
     updateLessonRail();
+    trackEvent('lesson_open', { module: mod.title, lesson: lesson.code, meta: { title: lesson.title } });
     fitCamera(620);
     startLoop();
   }
@@ -1314,6 +1319,16 @@
       : 'Не совсем. Правильно: <b>' + esc(answer) + '</b>' + (hint ? ' — ' + esc(hint) : '');
     input.disabled = true;
     button.disabled = true;
+    if (state.panelLesson) {
+      const mod = NODES.get(state.panelLesson.modId);
+      trackEvent('practice_answer', {
+        module: mod ? mod.title : '',
+        lesson: state.panelLesson.code,
+        task_type: 'gap',
+        task_id: (item.querySelector('.gap-q') || {}).textContent || '',
+        correct: ok
+      });
+    }
   }
 
   function toggleLessonStudied(mod, lesson) {
@@ -1321,6 +1336,7 @@
     if (state.progress.has(key)) state.progress.delete(key);
     else state.progress.add(key);
     STORE.set('sp5.progress', Array.from(state.progress));
+    trackEvent('lesson_complete', { module: mod.title, lesson: lesson.code, meta: { done: state.progress.has(key) } });
     const y = panelBody.scrollTop;
     renderLessonPanel(mod, lesson);
     panelBody.scrollTop = y;
