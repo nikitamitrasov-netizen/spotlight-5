@@ -1045,6 +1045,8 @@
     enabled: ENABLED
   };
 
+  $$('[data-open-teacher]').forEach(btn => btn.addEventListener('click', openTeacher));
+
   window.addEventListener('online', flush);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
   setInterval(flush, 20000);

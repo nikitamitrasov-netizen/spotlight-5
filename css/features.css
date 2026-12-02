@@ -847,3 +847,27 @@ html[data-theme="light"] .lesson-rail{ box-shadow:0 18px 40px -30px rgba(40,50,8
   .teacher-common-top{ grid-template-columns:1fr; }
   .teacher-common-strip{ flex-direction:column; align-items:flex-start; }
 }
+
+/* teacher entry on main page */
+.mh-teacher-entry{
+  width:100%; max-width:1180px; margin:0 auto 14px;
+  display:flex; align-items:center; gap:11px; text-align:left;
+  padding:12px 14px; border-radius:14px; cursor:pointer;
+  border:1px solid var(--line); background:linear-gradient(120deg,var(--mc-12,var(--card-2)),var(--card));
+  transition:border-color .18s, transform .18s, box-shadow .18s;
+}
+.mh-teacher-entry:hover{ border-color:var(--mc-45,var(--line)); transform:translateY(-1px); box-shadow:0 16px 30px -24px rgba(0,0,0,.8); }
+.mh-teacher-icon{ width:36px; height:36px; flex:none; border-radius:10px; display:grid; place-items:center; border:1px solid var(--mc-25,var(--line)); background:var(--mc-12,var(--card-2)); color:var(--ink); }
+.mh-teacher-icon .icon{ width:17px; height:17px; }
+.mh-teacher-copy{ min-width:0; display:flex; flex-direction:column; gap:2px; }
+.mh-teacher-copy b{ font-size:12px; color:var(--ink); }
+.mh-teacher-copy em{ font-size:9.5px; color:var(--muted); font-style:normal; line-height:1.35; }
+.mh-teacher-arrow{ margin-left:auto; color:var(--mc,var(--accent)); font-size:16px; font-weight:800; }
+@media (min-width:821px){
+  body.is-mobile-home .mh-teacher-entry{ padding:14px 16px; margin-bottom:16px; }
+  body.is-mobile-home .mh-teacher-copy b{ font-size:14px; }
+  body.is-mobile-home .mh-teacher-copy em{ font-size:10.5px; }
+}
+@media (max-width:820px){
+  .mh-teacher-entry{ margin-bottom:12px; }
+}

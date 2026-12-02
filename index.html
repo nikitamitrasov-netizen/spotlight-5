@@ -87,6 +87,9 @@
       </span>
       <span class="progress-copy"><b id="progressPct">0%</b><i>изучено</i></span>
     </button>
+    <button class="icon-btn" id="teacherBtn" type="button" data-open-teacher aria-label="Кабинет учителя" title="Кабинет учителя">
+      <svg class="icon"><use href="#i-user"/></svg>
+    </button>
     <button class="view-switch" id="viewBtn" type="button" aria-label="Показать карту" title="Переключить карту и сетку">
       <svg class="icon"><use href="#i-grid"/></svg><span>Карта</span>
     </button>
@@ -136,6 +139,11 @@
     <p class="mh-sub"><b>12</b> разделов · <b>75</b> уроков · <b>121</b> тема</p>
     <div class="mh-progress"><i id="mhProgress"></i></div>
   </div>
+  <button class="mh-teacher-entry" type="button" data-open-teacher>
+    <span class="mh-teacher-icon"><svg class="icon"><use href="#i-user"/></svg></span>
+    <span class="mh-teacher-copy"><b>Кабинет учителя</b><em>Класс, ученики, ошибки и Excel-отчёт</em></span>
+    <span class="mh-teacher-arrow">→</span>
+  </button>
   <div class="mh-grid" id="mhGrid"></div>
 </section>
 
