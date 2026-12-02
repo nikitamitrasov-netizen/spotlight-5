@@ -453,17 +453,28 @@
     const host = $('#teacherReport', modal);
     if (!host) return;
     host.innerHTML = '<div class="teacher-loading">Считаем отчёт…</div>';
-    const { data: events, error } = await client
-      .from('events')
-      .select('*')
-      .eq('class_id', cls.id)
-      .order('created_at', { ascending: false })
-      .limit(5000);
-    if (error) {
-      host.innerHTML = '<div class="teacher-error">Не удалось загрузить события: ' + esc(error.message) + '</div>';
-      return;
+    // Supabase returns at most 1000 rows per request by default (project API max rows).
+    // Load every page instead of one .limit(5000), otherwise older students disappear.
+    const pageSize = 1000;
+    let rows = [];
+    let from = 0;
+    while (from < 10000) {
+      const { data, error } = await client
+        .from('events')
+        .select('*')
+        .eq('class_id', cls.id)
+        .order('created_at', { ascending: false })
+        .range(from, from + pageSize - 1);
+      if (error) {
+        host.innerHTML = '<div class="teacher-error">Не удалось загрузить события: ' + esc(error.message) + '</div>';
+        return;
+      }
+      const batch = data || [];
+      rows = rows.concat(batch);
+      if (batch.length < pageSize) break;
+      from += pageSize;
     }
-    teacherState = { client, cls, rows: events || [] };
+    teacherState = { client, cls, rows: rows };
     renderTeacherReport();
   }
 
