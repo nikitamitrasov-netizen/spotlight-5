@@ -477,9 +477,14 @@
     const cats = new Map();
     const lessonsDone = new Set();
     const tests = [];
+    const nameByCode = new Map();
+    rows.forEach(e => {
+      const name = eventName(e);
+      if (name && e.student_code) nameByCode.set(e.student_code, name);
+    });
 
     const ensureStudent = e => {
-      const name = eventName(e);
+      const name = eventName(e) || nameByCode.get(e.student_code) || '';
       const key = (name || e.student_code || 'unknown').toLowerCase();
       if (!students.has(key)) {
         students.set(key, { name: name || '', code: e.student_code || '', lessons: new Set(), tests: [], last: e.created_at, events: 0 });
