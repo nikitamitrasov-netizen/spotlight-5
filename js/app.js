@@ -2508,8 +2508,8 @@
     initTheme();
     updateSearchPlaceholder();
     initSpeech();
-    applyExtras();
     applyGrammarPractice();
+    applyExtras();
     buildTree();
     buildLessons();
     mountAll();
