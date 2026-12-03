@@ -599,6 +599,123 @@
     setTimeout(() => { try { win.print(); } catch (e) {} }, 400);
   }
 
+  let libraryWordsCache = null;
+  let libraryPhrasesCache = null;
+  let libraryMode = 'words';
+  let libraryModule = 'all';
+  let libraryQuery = '';
+
+  function buildLibrary() {
+    if (libraryWordsCache && libraryPhrasesCache) return;
+    const words = [];
+    const phrases = [];
+    (SP5.MODULES || []).forEach(mod => {
+      (SP5.moduleWords(mod) || []).forEach(w => {
+        if (!w || !w[0] || !w[1]) return;
+        words.push({ en: w[0], ru: w[1], module: mod.label + ' · ' + mod.title, moduleId: mod.id, leaf: '' });
+      });
+      (SP5.moduleLeaves(mod) || []).forEach(leaf => {
+        (leaf.data.blocks || []).forEach(b => {
+          if (b.type !== 'phrase') return;
+          (b.items || []).forEach(p => {
+            if (!p || !p[0] || !p[1]) return;
+            phrases.push({ en: p[0], ru: p[1], module: mod.label + ' · ' + mod.title, moduleId: mod.id, leaf: leaf.title });
+          });
+        });
+      });
+    });
+    libraryWordsCache = words;
+    libraryPhrasesCache = phrases;
+  }
+
+  function libraryCounts() {
+    buildLibrary();
+    return { words: libraryWordsCache.length, phrases: libraryPhrasesCache.length };
+  }
+
+  function renderLibraryEntry() {
+    const counts = libraryCounts();
+    const w = $('[data-library-count="words"]');
+    const p = $('[data-library-count="phrases"]');
+    if (w) w.textContent = counts.words;
+    if (p) p.textContent = counts.phrases;
+  }
+
+  const libraryModal = makeModal('libraryModal',
+    '<div class="modal-box sp5-box library-box" role="dialog" aria-modal="true" aria-labelledby="libraryTitle">' +
+      '<div class="sp5-head"><div><p class="eyebrow">Spotlight 5 · словарь</p><h2 id="libraryTitle">Словарь и фразы</h2>' +
+      '<p>Все слова и полезные фразы курса. Нажмите на строку, чтобы услышать произношение.</p></div>' +
+      '<button class="icon-btn" type="button" data-close-modal aria-label="Закрыть">' + icon('x') + '</button></div>' +
+      '<div class="sp5-body" id="libraryBody"></div></div>'
+  );
+
+  function openLibrary(mode) {
+    libraryMode = mode === 'phrases' ? 'phrases' : 'words';
+    libraryModule = 'all';
+    libraryQuery = '';
+    renderLibrary();
+    openModal(libraryModal);
+  }
+
+  function renderLibrary() {
+    buildLibrary();
+    const body = $('#libraryBody', libraryModal);
+    if (!body) return;
+    const isPhrases = libraryMode === 'phrases';
+    const source = isPhrases ? libraryPhrasesCache : libraryWordsCache;
+    const modules = [];
+    source.forEach(x => { if (!modules.includes(x.moduleId)) modules.push(x.moduleId); });
+    const moduleLabels = new Map();
+    (SP5.MODULES || []).forEach(m => moduleLabels.set(m.id, m.label + ' · ' + m.title));
+    const filtered = source.filter(x => {
+      const q = libraryQuery.trim().toLowerCase();
+      const matchesText = !q || x.en.toLowerCase().includes(q) || x.ru.toLowerCase().includes(q);
+      const matchesModule = libraryModule === 'all' || x.moduleId === libraryModule;
+      return matchesText && matchesModule;
+    });
+    const groups = new Map();
+    filtered.forEach(x => {
+      if (!groups.has(x.module)) groups.set(x.module, []);
+      groups.get(x.module).push(x);
+    });
+
+    body.innerHTML =
+      '<div class="library-tabs">' +
+        '<button class="library-tab ' + (!isPhrases ? 'is-active' : '') + '" type="button" data-library-mode="words">Словарь <b>' + libraryWordsCache.length + '</b></button>' +
+        '<button class="library-tab ' + (isPhrases ? 'is-active' : '') + '" type="button" data-library-mode="phrases">Полезные фразы <b>' + libraryPhrasesCache.length + '</b></button>' +
+      '</div>' +
+      '<div class="library-tools"><label class="library-search"><span>' + icon('search') + '</span><input id="librarySearch" type="search" placeholder="Найти слово или перевод…" value="' + esc(libraryQuery) + '"></label>' +
+        '<div class="library-filters"><button class="library-filter ' + (libraryModule === 'all' ? 'is-active' : '') + '" type="button" data-library-module="all">Все</button>' +
+        modules.map(id => '<button class="library-filter ' + (libraryModule === id ? 'is-active' : '') + '" type="button" data-library-module="' + esc(id) + '">' + esc(moduleLabels.get(id) || id) + '</button>').join('') +
+        '</div></div>' +
+      '<div class="library-summary">' + filtered.length + ' ' + (isPhrases ? 'фраз' : 'слов') + '</div>' +
+      '<div class="library-list">' +
+      (Array.from(groups.entries()).map(([group, items]) =>
+        '<section class="library-group"><h3>' + esc(group) + '<span>' + items.length + '</span></h3>' +
+        items.map(x => '<button class="library-item" type="button" data-lib-say="' + esc(x.en) + '">' +
+          '<span class="library-word"><b>' + esc(x.en) + '</b>' + (x.leaf ? '<em>' + esc(x.leaf) + '</em>' : '') + '</span>' +
+          '<span class="library-ru">' + esc(x.ru) + '</span><span class="library-say">' + icon('volume') + '</span></button>').join('') +
+        '</section>').join('') || '<div class="teacher-empty"><b>Ничего не найдено</b><span>Попробуйте другой запрос или модуль.</span></div>') +
+      '</div>';
+
+    $$('[data-library-mode]', body).forEach(b => b.addEventListener('click', () => {
+      libraryMode = b.dataset.libraryMode;
+      libraryQuery = '';
+      libraryModule = 'all';
+      renderLibrary();
+    }));
+    const search = $('#librarySearch', body);
+    search.addEventListener('input', () => { libraryQuery = search.value; renderLibrary(); setTimeout(() => { const i = $('#librarySearch', body); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 0); });
+    $$('[data-library-module]', body).forEach(b => b.addEventListener('click', () => {
+      libraryModule = b.dataset.libraryModule;
+      renderLibrary();
+    }));
+    $$('[data-lib-say]', body).forEach(item => item.addEventListener('click', () => SP5.speak(item.dataset.libSay)));
+  }
+
+  $$('[data-open-library]').forEach(btn => btn.addEventListener('click', () => openLibrary(btn.dataset.openLibrary)));
+  renderLibraryEntry();
+
   function openDashboardTestPicker() {
     // Small native picker: use a prompt-free panel with module buttons.
     const m = makeModal('pickTestModal',
@@ -2141,6 +2258,7 @@
     if (params.get('welcome') === '1') openModal(welcomeModal);
     if (params.get('route') === '1') openRoute();
     if (params.get('game') === '1') openGame();
+    if (params.get('library') === 'words' || params.get('library') === 'phrases') openLibrary(params.get('library'));
     if (params.get('continue') === '1') {
       const last = lastPlace();
       if (last) SP5.openLeaf(last.id, { scroll: last.scroll });
@@ -2152,6 +2270,7 @@
     openDashboard: openDashboard,
     openTest: openTest,
     openFinalTest: openFinalTest,
+    openLibrary: openLibrary,
     openWelcome: () => { writeJSON('sp5.welcome', false); openModal(welcomeModal); }
   };
 
