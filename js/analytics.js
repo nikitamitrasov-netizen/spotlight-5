@@ -1294,6 +1294,13 @@
       const cls = teacherState.cls;
       const wb = XLSX.utils.book_new();
 
+      const completedTotal = Array.from(data.students.values()).reduce((sum, st) => sum + st.lessons.size, 0);
+      const uniqueLessons = new Set(
+        teacherState.rows
+          .filter(e => e.event_type === 'lesson_complete')
+          .map(e => (e.module || '') + '|' + (e.lesson_code || ''))
+      ).size;
+      const overallAvg = data.avg(data.tests);
       const summary = [
         ['Spotlight 5 — отчёт класса'],
         ['Класс', cls.name],
@@ -1301,10 +1308,11 @@
         ['Дата отчёта', new Date().toLocaleString('ru-RU')],
         [],
         ['Учеников', data.students.size],
-        ['Завершено уроков (уникальных)', data.students.size ? Array.from(data.students.values()).reduce((s, x) => s + x.lessons.size, 0) : 0],
+        ['Завершено уроков (всеми учениками)', completedTotal],
+        ['Уникальных уроков пройдено', uniqueLessons],
         ['Всего уроков в курсе', TOTAL_LESSONS],
         ['Тестов пройдено', data.tests.length],
-        ['Средний результат тестов, %', data.avg == null ? '—' : data.avg],
+        ['Средний результат тестов, %', overallAvg == null ? '—' : overallAvg],
         ['Неверных ответов', data.errors.length]
       ];
       const wsSummary = XLSX.utils.aoa_to_sheet(summary);
