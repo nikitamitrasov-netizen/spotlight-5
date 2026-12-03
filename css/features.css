@@ -1034,3 +1034,16 @@ html[data-theme="light"] .lesson-rail{ box-shadow:0 18px 40px -30px rgba(40,50,8
   .library-ru{ grid-column:1; }
   .library-say{ grid-column:2; grid-row:1 / span 2; }
 }
+
+/* dictionary filters: show every module, no hidden horizontal scroll */
+.library-filters{
+  flex-wrap:wrap;
+  overflow:visible;
+  padding-bottom:0;
+}
+.library-filter{
+  flex:0 0 auto;
+}
+@media (max-width:700px){
+  .library-filters{ flex-wrap:wrap; }
+}
