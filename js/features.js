@@ -336,8 +336,7 @@
         '<button class="sp5-btn" type="button" data-speaking>' + icon('mic') + 'Говорение</button>' +
       '</div></div>' +
       '<div class="dash-actions-group"><h3>Мой класс</h3><div class="sp5-actions">' +
-        '<button class="sp5-btn" type="button" data-join-class>' + icon('check') + 'Подключить класс</button>' +
-        '<button class="sp5-btn" type="button" data-student-name>' + icon('user') + 'Имя для учителя</button>' +
+        '<button class="sp5-btn" type="button" data-profile>' + icon('user') + 'Мой профиль</button>' +
       '</div></div>' +
       '<div class="dash-actions-group"><h3>Приложение</h3><div class="sp5-actions">' +
         (deferredPrompt ? '<button class="sp5-btn" type="button" data-install>' + icon('download') + 'Установить приложение</button>' : '') +
@@ -408,6 +407,8 @@
     if (studentNameBtn) studentNameBtn.addEventListener('click', () => {
       if (window.SP5_ANALYTICS && SP5_ANALYTICS.askStudentName) SP5_ANALYTICS.askStudentName();
     });
+    const profileBtn = $('[data-profile]', body);
+    if (profileBtn) profileBtn.addEventListener('click', () => { closeModal(dashModal); openProfile(); });
     const flashBtn = $('[data-flashcards]', body);
     if (flashBtn) flashBtn.addEventListener('click', () => { closeModal(dashModal); openFlashcards(); });
     const mistakeBtn = $('[data-mistakes]', body);
@@ -717,6 +718,72 @@
 
   $$('[data-open-library]').forEach(btn => btn.addEventListener('click', () => openLibrary(btn.dataset.openLibrary)));
   renderLibraryEntry();
+
+  const profileModal = makeModal('profileModal',
+    '<div class="modal-box sp5-box profile-box" role="dialog" aria-modal="true" aria-labelledby="profileTitle">' +
+      '<div class="sp5-head"><div><p class="eyebrow">Профиль ученика</p><h2 id="profileTitle">Мой профиль</h2>' +
+      '<p>Класс и имя нужны, чтобы результаты попадали в отчёт учителю.</p></div>' +
+      '<button class="icon-btn" type="button" data-close-modal aria-label="Закрыть">' + icon('x') + '</button></div>' +
+      '<div class="sp5-body" id="profileBody"></div></div>'
+  );
+
+  function profileStats() {
+    const progress = readJSON('sp5.progress', []);
+    const tests = readJSON('sp5.tests', []);
+    const mistakes = SP5.readMistakes() || [];
+    const avg = tests.length ? Math.round(tests.reduce((s, t) => s + (t.total ? t.score / t.total : 0), 0) / tests.length * 100) : null;
+    return { progress: progress.length, tests: tests.length, avg, mistakes: mistakes.length };
+  }
+
+  function renderProfile() {
+    const body = $('#profileBody', profileModal);
+    if (!body) return;
+    const analytics = window.SP5_ANALYTICS;
+    const code = analytics && analytics.getClassCode ? (analytics.getClassCode() || '') : '';
+    const name = (analytics && analytics.getStudentName ? analytics.getStudentName() : '') || readJSON('sp5.student', '') || '';
+    const st = profileStats();
+    body.innerHTML =
+      '<div class="profile-grid">' +
+        '<label class="teacher-field">Код класса<input id="profileClass" maxlength="24" placeholder="6G-2026" value="' + esc(code) + '" autocomplete="off"></label>' +
+        '<label class="teacher-field">Имя или никнейм<input id="profileName" maxlength="60" placeholder="Например, Аня" value="' + esc(name) + '" autocomplete="off"></label>' +
+      '</div>' +
+      '<div class="profile-save-row"><button class="sp5-btn primary" type="button" id="profileSave">Сохранить</button>' +
+        '<span class="profile-status" id="profileStatus">' + (code ? 'Класс подключён: <b>' + esc(code) + '</b>' : 'Класс пока не подключён') + '</span></div>' +
+      '<div class="profile-stats">' +
+        '<div><b>' + st.progress + '</b><span>тем изучено</span></div>' +
+        '<div><b>' + st.tests + '</b><span>тестов</span></div>' +
+        '<div><b>' + (st.avg == null ? '—' : st.avg + '%') + '</b><span>средний балл</span></div>' +
+        '<div><b>' + st.mistakes + '</b><span>слов в ошибках</span></div>' +
+      '</div>' +
+      '<div class="profile-links">' +
+        '<button class="sp5-btn" type="button" data-profile-dash>Мой прогресс</button>' +
+        '<button class="sp5-btn" type="button" data-profile-flash>Карточки слов</button>' +
+        '<button class="sp5-btn" type="button" data-profile-mistakes>Тетрадь ошибок</button>' +
+      '</div>' +
+      '<p class="profile-note">Имя видит только учитель. Код класса — общий для класса, его можно изменить. ' +
+      'Без класса локальный прогресс сохраняется, но не отправляется учителю.</p>';
+    $('#profileSave', body).addEventListener('click', () => {
+      const nextCode = $('#profileClass', body).value.trim().toUpperCase();
+      const nextName = $('#profileName', body).value.trim();
+      if (analytics) {
+        if (nextName && analytics.setStudentName) analytics.setStudentName(nextName);
+        if (analytics.setClassCode) analytics.setClassCode(nextCode);
+      }
+      writeJSON('sp5.student', nextName);
+      SP5.toast('Профиль сохранён');
+      renderProfile();
+    });
+    $('[data-profile-dash]', body).addEventListener('click', () => { closeModal(profileModal); openDashboard(); });
+    $('[data-profile-flash]', body).addEventListener('click', () => { closeModal(profileModal); openFlashcards(); });
+    $('[data-profile-mistakes]', body).addEventListener('click', () => { closeModal(profileModal); openMistakeBook(); });
+  }
+
+  function openProfile() {
+    renderProfile();
+    openModal(profileModal);
+  }
+
+  $$('[data-open-profile]').forEach(btn => btn.addEventListener('click', openProfile));
 
   function openDashboardTestPicker() {
     // Small native picker: use a prompt-free panel with module buttons.
@@ -2261,6 +2328,7 @@
     if (params.get('route') === '1') openRoute();
     if (params.get('game') === '1') openGame();
     if (params.get('library') === 'words' || params.get('library') === 'phrases') openLibrary(params.get('library'));
+    if (params.get('profile') === '1') openProfile();
     if (params.get('continue') === '1') {
       const last = lastPlace();
       if (last) SP5.openLeaf(last.id, { scroll: last.scroll });
@@ -2273,6 +2341,7 @@
     openTest: openTest,
     openFinalTest: openFinalTest,
     openLibrary: openLibrary,
+    openProfile: openProfile,
     openWelcome: () => { writeJSON('sp5.welcome', false); openModal(welcomeModal); }
   };
 
