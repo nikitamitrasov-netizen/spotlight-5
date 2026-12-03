@@ -1,5 +1,5 @@
 /* Spotlight 5 — offline cache */
-const CACHE = 'sp5-v52';
+const CACHE = 'sp5-v53';
 const ASSETS = [
   './',
   'index.html',
