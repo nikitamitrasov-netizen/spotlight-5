@@ -366,6 +366,24 @@
     toast(studentName ? 'Имя сохранено' : 'Имя удалено');
   }
 
+  function clearStudentProfile() {
+    classCode = '';
+    studentName = '';
+    nameSkipped = false;
+    classSkipped = false;
+    writeJSON(CLASS_KEY, '');
+    writeJSON(NAME_KEY, '');
+    writeJSON(NAME_SKIP_KEY, false);
+    writeJSON(CLASS_SKIP_KEY, false);
+    writeJSON('sp5.student', '');
+    queue = [];
+    persistQueue();
+    if (classModal) classModal.hidden = true;
+    if (nameModal) nameModal.hidden = true;
+    renderHomework();
+    toast('Профиль отключён');
+  }
+
   function editStudentName() {
     if (!ENABLED) { toast('Сначала подключите Supabase'); return; }
     if (!classCode) { toast('Сначала подключите класс'); return; }
@@ -1387,6 +1405,7 @@
     askStudentName: editStudentName,
     setClassCode: setClassCode,
     setStudentName: setStudentName,
+    clearStudentProfile: clearStudentProfile,
     getClassCode: () => classCode,
     getStudentCode: () => studentCode,
     getStudentName: () => studentName,

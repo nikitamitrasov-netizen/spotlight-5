@@ -748,6 +748,7 @@
         '<label class="teacher-field">Имя или никнейм<input id="profileName" maxlength="60" placeholder="Например, Аня" value="' + esc(name) + '" autocomplete="off"></label>' +
       '</div>' +
       '<div class="profile-save-row"><button class="sp5-btn primary" type="button" id="profileSave">Сохранить</button>' +
+        '<button class="sp5-btn danger" type="button" id="profileLogout">Выйти из профиля</button>' +
         '<span class="profile-status" id="profileStatus">' + (code ? 'Класс подключён: <b>' + esc(code) + '</b>' : 'Класс пока не подключён') + '</span></div>' +
       '<div class="profile-stats">' +
         '<div><b>' + st.progress + '</b><span>тем изучено</span></div>' +
@@ -766,12 +767,23 @@
       const nextCode = $('#profileClass', body).value.trim().toUpperCase();
       const nextName = $('#profileName', body).value.trim();
       if (analytics) {
-        if (nextName && analytics.setStudentName) analytics.setStudentName(nextName);
+        if (analytics.setStudentName) analytics.setStudentName(nextName);
         if (analytics.setClassCode) analytics.setClassCode(nextCode);
       }
       writeJSON('sp5.student', nextName);
       SP5.toast('Профиль сохранён');
       renderProfile();
+    });
+    $('#profileLogout', body).addEventListener('click', () => {
+      if (!window.confirm('Выйти из профиля? Класс и имя будут отключены, прогресс в браузере останется.')) return;
+      if (analytics && analytics.clearStudentProfile) analytics.clearStudentProfile();
+      else {
+        writeJSON('sp5.classCode', '');
+        writeJSON('sp5.analytics.name', '');
+        writeJSON('sp5.student', '');
+      }
+      closeModal(profileModal);
+      SP5.toast('Вы вышли из профиля');
     });
     $('[data-profile-dash]', body).addEventListener('click', () => { closeModal(profileModal); openDashboard(); });
     $('[data-profile-flash]', body).addEventListener('click', () => { closeModal(profileModal); openFlashcards(); });
