@@ -281,6 +281,13 @@
     });
   }
 
+  const MAP_SHORT = {
+    'My home, my castle': 'My home',
+    'In all weathers': 'Weather',
+    'Round the clock': 'Daily routine',
+    'Modern living': 'Shopping'
+  };
+
   function buildTree() {
     ROOT = addNode({
       id: 'root', type: 'root', title: 'Spotlight 5', ru: 'Английский язык · 5 класс',
@@ -290,7 +297,7 @@
     (window.SPOTLIGHT.modules || []).forEach((md, mi) => {
       const modId = 'm' + mi;
       const mod = addNode({
-        id: modId, type: 'module', title: md.title, ru: md.ru, icon: md.icon,
+        id: modId, type: 'module', title: md.title, mapTitle: MAP_SHORT[md.title] || md.title, ru: md.ru, icon: md.icon,
         color: md.color, data: md, parent: ROOT,
         badge: md.badge || String(mi), kind: md.kind || 'module',
         label: md.kind === 'start' ? 'Старт' : (md.kind === 'exam' ? 'Повторение' : 'Модуль ' + (md.badge || mi))
@@ -388,7 +395,7 @@
           '<span class="node-icon">' + n.icon + '</span>' +
           '<span class="node-copy">' +
             '<span class="node-module-label">' + esc(n.label) + '</span>' +
-            '<span class="node-title">' + esc(n.title) + '</span>' +
+            '<span class="node-title">' + esc(n.mapTitle || n.title) + '</span>' +
             '<span class="node-ru">' + esc(n.ru) + '</span>' +
             (lessonCount ? '<span class="node-lessons">' + lessonCount + ' ' + (lessonCount === 1 ? 'урок' : lessonCount < 5 ? 'урока' : 'уроков') + '</span>' : '') +
           '</span>' +
@@ -661,6 +668,8 @@
     const availH = Math.max(160, vh - (mobile ? 170 : 205) - railH);
     let s = Math.min(availW / (maxX - minX), availH / (maxY - minY));
     s = clamp(s, mobile ? (state.panelOpen ? .55 : .5) : .42, 1.3);
+    // Keep the overview readable on desktop: do not shrink labels to micro-type.
+    if (!state.focusId && !mobile) s = Math.max(s, .60);
 
     const screenX = (vw - panelW) / 2;
     const screenY = (vh + (mobile ? 44 : 70) + railH) / 2;
