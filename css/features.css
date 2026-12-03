@@ -1197,3 +1197,8 @@ html[data-theme="light"] .mh-next-secondary:hover{
   .node-ru{ font-size:14px; }
   .node-lessons{ font-size:11.5px; }
 }
+
+/* dashboard: student-only grouped actions */
+.dash-actions-group{ margin-top:14px; }
+.dash-actions-group > h3{ margin:0 0 7px; font-size:10px; font-weight:800; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+.dash-actions-group .sp5-actions{ margin-top:0; }

@@ -322,28 +322,30 @@
         '<span class="seg"><button type="button" data-size="normal" class="' + (textSize === 'normal' ? 'is-active' : '') + '">Обычный</button><button type="button" data-size="lg" class="' + (textSize === 'lg' ? 'is-active' : '') + '">Крупный</button></span>' +
         '<span class="seg"><button type="button" data-contrast="normal" class="' + (contrast === 'normal' ? 'is-active' : '') + '">Обычный фон</button><button type="button" data-contrast="high" class="' + (contrast === 'high' ? 'is-active' : '') + '">Контраст</button></span>' +
       '</div>' +
-      '<div class="sp5-actions">' +
+      '<div class="dash-actions-group"><h3>Учёба</h3><div class="sp5-actions">' +
         '<button class="sp5-btn primary" type="button" data-open-dash-test>' + icon('target') + 'Пройти тест</button>' +
         '<button class="sp5-btn" type="button" data-final-test>' + icon('target') + 'Итоговый тест · 50</button>' +
-        '<button class="sp5-btn" type="button" data-teacher>' + icon('grid') + 'Кабинет учителя</button>' +
-        '<button class="sp5-btn" type="button" data-join-class>' + icon('check') + 'Подключить класс</button>' +
-        '<button class="sp5-btn" type="button" data-student-name>' + icon('user') + 'Имя для учителя</button>' +
         '<button class="sp5-btn" type="button" data-route>' + icon('sparkles') + 'Мой маршрут</button>' +
         '<button class="sp5-btn" type="button" data-flashcards>' + icon('book') + 'Карточки слов</button>' +
         '<button class="sp5-btn" type="button" data-mistakes>' + icon('target') + 'Тетрадь ошибок</button>' +
         '<button class="sp5-btn" type="button" data-achievements>' + icon('sparkles') + 'Достижения</button>' +
         '<button class="sp5-btn" type="button" data-certificate>' + icon('book') + 'Сертификат</button>' +
+      '</div></div>' +
+      '<div class="dash-actions-group"><h3>Практика</h3><div class="sp5-actions">' +
         '<button class="sp5-btn" type="button" data-game>' + icon('grid') + 'Игра 2 минуты</button>' +
         '<button class="sp5-btn" type="button" data-speaking>' + icon('mic') + 'Говорение</button>' +
-        '<button class="sp5-btn" type="button" data-export>' + icon('download') + 'Экспорт CSV</button>' +
-        '<button class="sp5-btn" type="button" data-print>' + icon('print') + 'Печать отчёта</button>' +
-        '<button class="sp5-btn" type="button" data-copy>' + icon('book') + 'Скопировать ссылку</button>' +
+      '</div></div>' +
+      '<div class="dash-actions-group"><h3>Мой класс</h3><div class="sp5-actions">' +
+        '<button class="sp5-btn" type="button" data-join-class>' + icon('check') + 'Подключить класс</button>' +
+        '<button class="sp5-btn" type="button" data-student-name>' + icon('user') + 'Имя для учителя</button>' +
+      '</div></div>' +
+      '<div class="dash-actions-group"><h3>Приложение</h3><div class="sp5-actions">' +
         (deferredPrompt ? '<button class="sp5-btn" type="button" data-install>' + icon('download') + 'Установить приложение</button>' : '') +
         '<button class="sp5-btn danger" type="button" data-reset>Сбросить прогресс</button>' +
-      '</div>' +
-      '<p class="dash-note">Прогресс хранится в этом браузере. Если открыт класс, обезличенные события без имён отправляются в Supabase для отчёта учителю. ' +
+      '</div></div>' +
+      '<p class="dash-note">Прогресс хранится в этом браузере. Если открыт класс, обезличенные события отправляются в Supabase. ' +
       (window.SP5_ANALYTICS && SP5_ANALYTICS.getClassCode ? 'Класс: <b>' + esc(SP5_ANALYTICS.getClassCode()) + '</b>. ' : 'Класс не подключён. ') +
-      'CSV можно открыть в Excel и передать учителю. Ссылка для телефона: <b>' + esc(location.href) + '</b></p>';
+      'Отчёты, Excel и управление классом — в <b>кабинете учителя</b>.</p>';
 
     const nameInput = $('#studentName', body);
     if (nameInput) {
