@@ -12,6 +12,7 @@
   const NAME_KEY = 'sp5.analytics.name';
   const NAME_SKIP_KEY = 'sp5.analytics.nameSkipped';
   const CLASS_SKIP_KEY = 'sp5.analytics.classSkipped';
+  const TEACHER_KEY = 'sp5.teacherMode';
   const $ = (sel, el) => (el || document).querySelector(sel);
   const $$ = (sel, el) => Array.from((el || document).querySelectorAll(sel));
   const esc = (value) => String(value == null ? '' : value)
@@ -54,6 +55,7 @@
   let studentName = String(readJSON(NAME_KEY, '') || '').trim().slice(0, 60);
   let nameSkipped = !!readJSON(NAME_SKIP_KEY, false);
   let classSkipped = !!readJSON(CLASS_SKIP_KEY, false);
+  let teacherMode = !!readJSON(TEACHER_KEY, false);
 
   let queue = readJSON(QUEUE_KEY, []);
   if (!Array.isArray(queue)) queue = [];
@@ -172,7 +174,7 @@
   async function renderHomework() {
     const box = $('#homeworkBox');
     if (!box) return;
-    if (!ENABLED || !classCode || new URLSearchParams(location.search).get('teacher') === '1') {
+    if (!ENABLED || !classCode || teacherMode || new URLSearchParams(location.search).get('teacher') === '1') {
       box.hidden = true;
       return;
     }
@@ -290,7 +292,7 @@
   }
 
   function maybeAskClass() {
-    if (!ENABLED || classCode || classSkipped) return;
+    if (!ENABLED || classCode || classSkipped || teacherMode) return;
     if (new URLSearchParams(window.location.search).get('teacher') === '1') return;
     ensureClassModal();
     $('#joinClassInput', classModal).value = '';
@@ -349,7 +351,7 @@
   }
 
   function maybeAskName() {
-    if (!ENABLED || !classCode || studentName || nameSkipped) return;
+    if (!ENABLED || !classCode || studentName || nameSkipped || teacherMode) return;
     if (new URLSearchParams(window.location.search).get('teacher') === '1') return;
     ensureNameModal();
     $('#joinNameInput', nameModal).value = '';
@@ -412,7 +414,23 @@
     if (modal) modal.hidden = true;
   }
 
+  function setTeacherMode(value) {
+    teacherMode = !!value;
+    writeJSON(TEACHER_KEY, teacherMode);
+    if (teacherMode) {
+      if (classModal) classModal.hidden = true;
+      if (nameModal) nameModal.hidden = true;
+      renderHomework();
+    }
+  }
+
+  function clearTeacherMode() {
+    teacherMode = false;
+    writeJSON(TEACHER_KEY, false);
+  }
+
   function openTeacher() {
+    setTeacherMode(true);
     ensureModal();
     modal.hidden = false;
     const body = $('#teacherBody', modal);
@@ -600,6 +618,7 @@
     teacherTab = 'overview';
     $('#teacherLogout', body).addEventListener('click', async () => {
       await client.auth.signOut();
+      clearTeacherMode();
       closeTeacher();
     });
     $('#teacherNewClass', body).addEventListener('click', () => renderCreateClass(client, session));
@@ -646,6 +665,7 @@
       '</div>';
     $('#teacherLogout2', body).addEventListener('click', async () => {
       await client.auth.signOut();
+      clearTeacherMode();
       closeTeacher();
     });
     $('#createClassBtn', body).addEventListener('click', async () => {
@@ -1382,6 +1402,7 @@
   setInterval(flush, 20000);
 
   if (new URLSearchParams(window.location.search).get('teacher') === '1') {
+    setTeacherMode(true);
     setTimeout(openTeacher, 500);
   } else {
     setTimeout(maybeAskClass, 900);
