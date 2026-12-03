@@ -1047,3 +1047,24 @@ html[data-theme="light"] .lesson-rail{ box-shadow:0 18px 40px -30px rgba(40,50,8
 @media (max-width:700px){
   .library-filters{ flex-wrap:wrap; }
 }
+
+/* light theme: readable primary CTA in the continue card */
+html[data-theme="light"] .mh-next-primary{
+  background:linear-gradient(135deg,#4053c9,#5a6fe8);
+  border-color:#4053c9;
+  color:#fff;
+  box-shadow:0 10px 22px -14px rgba(64,83,201,.75);
+}
+html[data-theme="light"] .mh-next-primary:hover{
+  background:linear-gradient(135deg,#3547b8,#4b61d8);
+  border-color:#3547b8;
+}
+html[data-theme="light"] .mh-next-secondary{
+  background:#fff;
+  border-color:#d6dcee;
+  color:#3547b8;
+}
+html[data-theme="light"] .mh-next-secondary:hover{
+  border-color:#aeb9e8;
+  background:#f7f8ff;
+}
