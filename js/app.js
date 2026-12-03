@@ -1843,6 +1843,22 @@
     loadVoices();
     window.speechSynthesis.onvoiceschanged = loadVoices;
   }
+  const LETTER_NAMES = {
+    A: 'ay', B: 'bee', C: 'see', D: 'dee', E: 'ee', F: 'eff', G: 'gee',
+    H: 'aitch', I: 'eye', J: 'jay', K: 'kay', L: 'ell', M: 'em',
+    N: 'en', O: 'oh', P: 'pee', Q: 'cue', R: 'ar', S: 'ess', T: 'tee',
+    U: 'you', V: 'vee', W: 'double you', X: 'ex', Y: 'why', Z: 'zed'
+  };
+
+  function speechText(text) {
+    const raw = String(text || '').trim();
+    // Alphabet cards contain "Aa", "Bb", ... — never send both letters to TTS.
+    if (/^[A-Za-z][A-Za-z]$/.test(raw) && raw[0].toLowerCase() === raw[1].toLowerCase()) {
+      return { text: LETTER_NAMES[raw[0].toUpperCase()] || raw[0], alphabet: true };
+    }
+    return { text: raw, alphabet: false };
+  }
+
   function speak(text) {
     if (!text) return;
     if (!('speechSynthesis' in window)) {
@@ -1850,10 +1866,11 @@
       return;
     }
     try {
+      const spoken = speechText(text);
       window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
+      const u = new SpeechSynthesisUtterance(spoken.text);
       u.lang = 'en-GB';
-      u.rate = .9;
+      u.rate = spoken.alphabet ? .78 : .9;
       u.pitch = 1;
       const v = voices.find(x => /en-GB/i.test(x.lang)) || voices.find(x => /^en/i.test(x.lang));
       if (v) u.voice = v;
