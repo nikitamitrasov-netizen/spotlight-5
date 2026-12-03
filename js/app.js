@@ -177,6 +177,110 @@
     });
   }
 
+  function supplementalCount(blocks) {
+    let n = 0;
+    (blocks || []).forEach(b => {
+      if (b.type === 'choice' || b.type === 'gap' || b.type === 'task') n += (b.items || []).length;
+    });
+    return n;
+  }
+
+  function makeSupplementalPractice(leaf, mod, limit) {
+    const wordPool = (moduleWords(mod) || []).filter(w => w && w[0] && w[1]);
+    const leafWords = [];
+    const phrases = [];
+    const examples = [];
+    (leaf.blocks || []).forEach(b => {
+      if (b.type === 'words') (b.items || []).forEach(w => { if (w && w[0] && w[1]) leafWords.push(w); });
+      if (b.type === 'phrase') (b.items || []).forEach(p => { if (p && p[0] && p[1]) phrases.push(p); });
+      if (b.type === 'rule') (b.items || []).forEach(r => (r.examples || []).forEach(ex => { if (ex && ex[0]) examples.push(ex); }));
+      if (b.type === 'text') (b.glossary || []).forEach(w => { if (w && w[0] && w[1]) leafWords.push(w); });
+    });
+    const usedQ = new Set();
+    const usedWords = new Set();
+    const items = [];
+
+    const optionsFor = (correct, pool, type) => {
+      const variants = Array.from(new Set(pool.filter(x => x && x !== correct)));
+      const chosen = [correct].concat(shuffle(variants).slice(0, 3));
+      while (chosen.length < 4) chosen.push(type === 'ru' ? '—' : '…');
+      const shuffled = shuffle(chosen);
+      return { options: shuffled, correct: shuffled.indexOf(correct) };
+    };
+
+    const addWord = (w) => {
+      const q = 'Как переводится «' + w[0] + '»?';
+      if (items.length >= limit || usedQ.has(q)) return;
+      const pool = wordPool.map(x => x[1]).concat(leafWords.map(x => x[1]));
+      const pack = optionsFor(w[1], pool, 'ru');
+      usedQ.add(q); usedWords.add(String(w[0]).toLowerCase());
+      items.push({ q: q, options: pack.options, correct: pack.correct, explain: w[0] + ' — ' + w[1] });
+    };
+
+    const addPhrase = (p) => {
+      const q = 'Что значит «' + p[0] + '»?';
+      if (items.length >= limit || usedQ.has(q)) return;
+      const pool = phrases.map(x => x[1]).concat(wordPool.map(x => x[1]));
+      const pack = optionsFor(p[1], pool, 'ru');
+      usedQ.add(q);
+      items.push({ q: q, options: pack.options, correct: pack.correct, explain: p[0] + ' — ' + p[1] });
+    };
+
+    const addExample = (ex) => {
+      const words = String(ex[0]).split(/\s+/);
+      let target = '';
+      for (const w of words) {
+        const clean = w.replace(/[^A-Za-z']/g, '');
+        if (clean.length >= 3 && /[A-Za-z]/.test(clean)) { target = clean; break; }
+      }
+      if (!target) return;
+      const blanked = String(ex[0]).replace(new RegExp('\\b' + target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b'), '______');
+      const q = 'Вставь слово: ' + blanked;
+      if (items.length >= limit || usedQ.has(q)) return;
+      const pool = wordPool.map(x => x[0]).concat(examples.map(x => String(x[0]).split(/\s+/)[0]));
+      const pack = optionsFor(target, pool, 'en');
+      usedQ.add(q);
+      items.push({ q: q, options: pack.options, correct: pack.correct, explain: ex[0] + ' — ' + (ex[1] || '') });
+    };
+
+    const uniqueLeaf = [];
+    const seen = new Set();
+    leafWords.forEach(w => {
+      const key = String(w[0]).toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key); uniqueLeaf.push(w);
+    });
+    uniqueLeaf.slice(0, 6).forEach(addWord);
+    phrases.slice(0, 3).forEach(addPhrase);
+    examples.slice(0, 3).forEach(addExample);
+    for (const w of shuffle(wordPool)) {
+      if (items.length >= limit) break;
+      if (!usedWords.has(String(w[0]).toLowerCase())) addWord(w);
+    }
+    return items.slice(0, limit);
+  }
+
+  function applySupplementalPractice() {
+    (window.SPOTLIGHT.modules || []).forEach((md, mi) => {
+      const mod = MODULES[mi];
+      if (!mod) return;
+      (md.branches || []).forEach(bd => {
+        (bd.leaves || []).forEach(lf => {
+          if (supplementalCount(lf.blocks) >= 10) return;
+          const items = makeSupplementalPractice(lf, mod, 10);
+          if (items.length) {
+            lf.blocks = (lf.blocks || []).concat([{
+              type: 'choice',
+              title: 'Дополнительная практика',
+              intro: '10 заданий по словам, фразам и примерам этого раздела.',
+              items: items
+            }]);
+          }
+        });
+      });
+    });
+  }
+
   function buildTree() {
     ROOT = addNode({
       id: 'root', type: 'root', title: 'Spotlight 5', ru: 'Английский язык · 5 класс',
@@ -2608,6 +2712,7 @@
     applyGrammarPractice();
     applyExtras();
     buildTree();
+    applySupplementalPractice();
     buildLessons();
     mountAll();
     buildDock();
