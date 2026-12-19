@@ -98,6 +98,7 @@
     m.className = 'modal sp5-modal ' + (cls || '');
     m.id = id;
     m.hidden = true;
+    m.tabIndex = -1;
     m.innerHTML = html;
     document.body.appendChild(m);
     m.addEventListener('click', e => {
@@ -106,15 +107,31 @@
     });
     return m;
   }
+  function modalFocusables(m) {
+    return $$('a[href],button,input,select,textarea,[tabindex]', m).filter(el => {
+      if (el.disabled || el.hidden || el.getAttribute('tabindex') === '-1') return false;
+      return el.getClientRects().length > 0;
+    });
+  }
   function openModal(m) {
     if (!m) return;
+    m.__focusReturn = document.activeElement;
     m.hidden = false;
     document.body.classList.add('modal-open');
+    const first = modalFocusables(m)[0];
+    if (first) {
+      try { first.focus({ preventScroll: true }); } catch (error) { first.focus(); }
+    }
   }
   function closeModal(m) {
     if (!m) return;
     m.hidden = true;
     if (!document.querySelector('.modal:not([hidden])')) document.body.classList.remove('modal-open');
+    const back = m.__focusReturn;
+    m.__focusReturn = null;
+    if (back && document.contains(back) && typeof back.focus === 'function') {
+      try { back.focus({ preventScroll: true }); } catch (error) {}
+    }
   }
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
@@ -122,6 +139,22 @@
     if (open) { e.preventDefault(); closeModal(open); }
     cleanupSpeaking();
     stopGameTimer();
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Tab') return;
+    const open = $$('.modal:not([hidden])').pop();
+    if (!open) return;
+    const focusables = modalFocusables(open);
+    if (!focusables.length) { e.preventDefault(); open.focus(); return; }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (e.shiftKey && (document.activeElement === first || !open.contains(document.activeElement))) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && (document.activeElement === last || !open.contains(document.activeElement))) {
+      e.preventDefault();
+      first.focus();
+    }
   });
 
   function stopGameTimer() {
@@ -999,7 +1032,45 @@
     return TEST_CATEGORIES[cat] || 'Задание';
   }
 
+  let moduleTestsPromise = null;
+  function ensureModuleTests() {
+    if (window.SPOTLIGHT_MODULE_TESTS) return Promise.resolve();
+    if (moduleTestsPromise) return moduleTestsPromise;
+    moduleTestsPromise = new Promise(function (resolve, reject) {
+      const script = document.createElement('script');
+      script.src = 'js/data-module-tests.js';
+      script.async = true;
+      script.onload = function () {
+        if (window.SPOTLIGHT_MODULE_TESTS) resolve();
+        else { moduleTestsPromise = null; reject(new Error('tests bank did not initialise')); }
+      };
+      script.onerror = function () { moduleTestsPromise = null; reject(new Error('tests bank failed to load')); };
+      document.body.appendChild(script);
+    });
+    return moduleTestsPromise;
+  }
+
+  function ownTestItems(mod) {
+    const bank = window.SPOTLIGHT_MODULE_TESTS && window.SPOTLIGHT_MODULE_TESTS[mod.title];
+    if (!bank || !Array.isArray(bank.items)) return [];
+    const passage = bank.passage || '';
+    return bank.items.map(function (item, i) {
+      const original = (item.options || []).slice();
+      const correctText = original[item.correct];
+      const options = shuffle(original);
+      const copy = Object.assign({}, item, {
+        uid: 'own-' + mod.id + '-' + i,
+        options: options,
+        correct: options.indexOf(correctText)
+      });
+      if (copy.cat === 'reading' && passage) copy.passage = passage;
+      return copy;
+    });
+  }
+
   function buildTest(mod) {
+    const own = ownTestItems(mod);
+    if (own.length) return own.slice(0, 20);
     const pools = {
       vocab: shuffle(textQuestions(mod)),
       grammar: shuffle(grammarTestQuestions(mod)),
@@ -1028,6 +1099,13 @@
 
   function buildFinalTest() {
     const modules = SP5.MODULES.filter(m => m.kind !== 'start' && m.kind !== 'exam');
+    const banks = modules.map(ownTestItems);
+    if (banks.length === modules.length && banks.every(list => list.length)) {
+      const all = banks.flat();
+      const pick = (cat, count) => shuffle(all.filter(item => item.cat === cat)).slice(0, count);
+      return pick('vocab', 20)
+        .concat(pick('grammar', 10), pick('reading', 10), pick('word', 10));
+    }
     const out = [];
     const seen = new Set();
     const add = item => {
@@ -1059,6 +1137,11 @@
   }
 
   function openFinalTest() {
+    if (!window.SPOTLIGHT_MODULE_TESTS) {
+      SP5.toast('Загружаю итоговый тест…');
+      ensureModuleTests().then(openFinalTest).catch(function () { SP5.toast('Не удалось загрузить итоговый тест'); });
+      return;
+    }
     const exam = SP5.MODULES.find(m => m.kind === 'exam') || SP5.MODULES[SP5.MODULES.length - 1];
     const qs = buildFinalTest();
     if (!qs.length) { SP5.toast('Итоговый тест пока не собран'); return; }
@@ -1078,6 +1161,11 @@
   );
 
   function openTest(modId, exam) {
+    if (!window.SPOTLIGHT_MODULE_TESTS) {
+      SP5.toast('Загружаю тест…');
+      ensureModuleTests().then(function () { openTest(modId, exam); }).catch(function () { SP5.toast('Не удалось загрузить тест'); });
+      return;
+    }
     const mod = SP5.NODES.get(modId);
     if (!mod) return;
     const qs = buildTest(mod);
@@ -1102,8 +1190,9 @@
       '<h2 id="testTitle">' + esc(testName) + '</h2>' +
       '<p>Вопрос ' + (s.i + 1) + ' из ' + s.qs.length + ' · ' + esc(catLabel(q.cat)) + (s.exam ? ' · <b>режим экзамена</b>' : '') + '</p></div>' +
       '<button class="icon-btn" type="button" data-close-modal aria-label="Закрыть">' + icon('x') + '</button></div>' +
-      '<div class="sp5-body">' +
+        '<div class="sp5-body">' +
         '<div class="test-progress"><i style="width:' + pct + '%"></i></div>' +
+        (q.passage ? '<div class="test-passage">' + esc(q.passage) + '</div>' : '') +
         '<div class="test-q">' + q.q + '</div>' +
         '<div class="test-options" id="testOptions">' +
           q.options.map((o, i) => '<button class="test-opt" type="button" data-opt="' + i + '">' + esc(o) + '</button>').join('') +
@@ -1234,8 +1323,56 @@
   }
 
   /* -------------------------------------------------------------- speaking */
+  const SPEAK_CHUNK = 3000;
+  const SPEAK_MODULE_LIMIT = 80;
+  const SPEAK_UI_LABELS = {
+    idle: 'Не записано', starting: 'Записываю…', recording: 'Записываю…',
+    ready: 'Готово', sending: 'Отправляю…', sent: 'Отправлено', error: 'Ошибка'
+  };
   let speakingModal = null;
   let speakState = null;
+
+  function speakId() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  }
+
+  function speakModule(id, phrase) {
+    const clean = String(phrase || '').replace(/\s+/g, ' ').trim();
+    return ('SPEAK:' + id + ':' + clean).slice(0, SPEAK_MODULE_LIMIT);
+  }
+
+  function speakLesson(index, total) {
+    return ('SPK-' + String(index).padStart(3, '0') + '-' + String(total).padStart(3, '0')).slice(0, 24);
+  }
+
+  function splitDataUrl(dataUrl, size) {
+    const text = String(dataUrl || '');
+    const chunks = [];
+    for (let i = 0; i < text.length; i += size) chunks.push(text.slice(i, i + size));
+    return chunks;
+  }
+
+  function blobToDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(reader.error || new Error('Не удалось прочитать запись'));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  function speakingPhrases(node) {
+    const out = [];
+    const leaves = node.type === 'leaf' ? [node] : (node.children || []).flatMap(br => br.children || []);
+    leaves.forEach(lf => {
+      (lf.data.blocks || []).forEach(b => {
+        if (b.type === 'phrase') (b.items || []).forEach(it => {
+          if (it && it[0] && /[A-Za-z]/.test(String(it[0]))) out.push({ en: it[0], ru: it[1] });
+        });
+      });
+    });
+    return out;
+  }
 
   function openSpeakingPicker() {
     const m = makeModal('pickSpeakModal',
@@ -1247,7 +1384,7 @@
     );
     const body = $('#pickSpeakBody', m);
     body.innerHTML = '<div class="read-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">' +
-      SP5.MODULES.map(mod => '<button class="read-card" type="button" data-pick-speak="' + mod.id + '" style="--mc:' + mod.color + ';min-height:96px">' +
+      SP5.MODULES.filter(mod => speakingPhrases(mod).length).map(mod => '<button class="read-card" type="button" data-pick-speak="' + mod.id + '" style="--mc:' + mod.color + ';min-height:96px">' +
         '<span class="rc-mod">' + esc(mod.label) + '</span><h3>' + esc(mod.title) + '</h3>' +
         '<span class="rc-meta"><span>' + esc(mod.title) + '</span><span class="rc-go">Говорить ' + icon('arrow-right') + '</span></span>' +
       '</button>').join('') + '</div>';
@@ -1269,18 +1406,18 @@
     });
   }
 
-  function openSpeaking(modId) {
-    const mod = SP5.NODES.get(modId);
+  function openSpeaking(targetId) {
+    const target = SP5.NODES.get(targetId);
+    if (!target) return;
+    const mod = target.type === 'leaf' ? target.moduleNode : target;
     if (!mod) return;
-    const phrases = [];
-    (mod.children || []).forEach(br => (br.children || []).forEach(lf => {
-      (lf.data.blocks || []).forEach(b => {
-        if (b.type === 'phrase') (b.items || []).forEach(it => phrases.push({ en: it[0], ru: it[1] }));
-      });
-    }));
-    if (!phrases.length) { SP5.toast('В этом модуле пока нет фраз для говорения'); return; }
+    const phrases = speakingPhrases(target);
+    if (!phrases.length) { SP5.toast('В этой теме пока нет фраз для говорения'); return; }
     cleanupSpeaking();
-    speakState = { mod: mod, items: shuffle(phrases).slice(0, 4), i: 0, rec: null, stream: null, chunks: [], url: null };
+    speakState = {
+      mod: mod, topic: target.type === 'leaf' ? target.title : '', items: shuffle(phrases).slice(0, 4), i: 0, rec: null, stream: null, chunks: [],
+      url: null, blob: null, uploadId: null, phase: 'idle', message: ''
+    };
     ensureSpeakingModal();
     renderSpeaking();
     openModal(speakingModal);
@@ -1294,7 +1431,7 @@
     body.innerHTML =
       '<div class="sp5-head"><div><p class="eyebrow">Говорение · ' + esc(s.mod.label) + '</p>' +
       '<h2 id="speakTitle">' + esc(s.mod.title) + '</h2>' +
-      '<p>Фраза ' + (s.i + 1) + ' из ' + s.items.length + ' · слушайте, повторяйте, записывайте</p></div>' +
+      '<p>' + (s.topic ? esc(s.topic) + ' · ' : '') + 'Фраза ' + (s.i + 1) + ' из ' + s.items.length + ' · слушайте, повторяйте, записывайте</p></div>' +
       '<button class="icon-btn" type="button" data-close-modal aria-label="Закрыть">' + icon('x') + '</button></div>' +
       '<div class="sp5-body"><div class="speak-card">' +
         '<div class="speak-phrase">' + esc(item.en) + '</div>' +
@@ -1304,53 +1441,223 @@
           '<button class="sp5-btn" type="button" data-record>' + icon('mic') + 'Записать</button>' +
           '<button class="sp5-btn" type="button" data-next-speak>Следующая ' + icon('arrow-right') + '</button>' +
         '</div>' +
-        '<p class="speak-status" id="speakStatus">Микрофон не включён. Запись остаётся в браузере и никуда не отправляется.</p>' +
+        '<p class="speak-status" id="speakStatus" data-state="idle" role="status" aria-live="polite">' +
+          '<span class="speak-state-label" data-speak-state-label></span>' +
+          '<span class="speak-state-detail" data-speak-state-detail></span>' +
+        '</p>' +
         '<audio class="speak-audio" id="speakAudio" controls hidden></audio>' +
+        '<div class="speak-send-row" id="speakSendRow" hidden>' +
+          '<button class="sp5-btn primary" type="button" data-send-speaking>Отправить учителю</button>' +
+          '<span class="speak-send-note">Учитель увидит запись в кабинете, на вкладке «Голос».</span>' +
+        '</div>' +
       '</div>' +
-      '<p class="sp5-muted" style="margin-top:12px">Сравните с образцом: окончания слов, ударение, паузы. Не бойтесь ошибиться — запись нужна только вам.</p></div>';
+      '<p class="sp5-muted" style="margin-top:12px">Сравните с образцом: окончания слов, ударение, паузы. Запись можно перезаписать перед отправкой: учитель увидит только то, что вы отправите.</p></div>';
 
     $('[data-say-phrase]', body).addEventListener('click', () => SP5.speak(item.en));
     $('[data-record]', body).addEventListener('click', toggleRecording);
+    $('[data-send-speaking]', body).addEventListener('click', sendSpeaking);
     $('[data-next-speak]', body).addEventListener('click', nextSpeaking);
+    syncSpeakingUi();
+  }
+
+  function syncSpeakingUi() {
+    const s = speakState;
+    if (!s) return;
+    const status = $('#speakStatus');
+    if (!status) return;
+    const rec = $('[data-record]');
+    const send = $('[data-send-speaking]');
+    const next = $('[data-next-speak]');
+    const sendRow = $('#speakSendRow');
+    const audio = $('#speakAudio');
+    status.dataset.state = s.phase;
+    const stateLabel = $('[data-speak-state-label]', status);
+    if (stateLabel) stateLabel.textContent = SPEAK_UI_LABELS[s.phase] || '';
+    const detail = $('[data-speak-state-detail]', status);
+    if (detail) detail.textContent = s.message || (s.phase === 'idle'
+      ? 'Микрофон не включён. Запишите фразу, прослушайте себя и при желании отправьте запись учителю.' : '');
+    if (audio) {
+      if (s.url) {
+        if (audio.getAttribute('src') !== s.url) audio.src = s.url;
+        audio.hidden = false;
+      } else {
+        if (audio.getAttribute('src')) { audio.removeAttribute('src'); if (audio.load) audio.load(); }
+        audio.hidden = true;
+      }
+    }
+    if (rec) {
+      rec.disabled = s.phase === 'starting' || s.phase === 'sending';
+      const label = s.phase === 'recording' ? 'Стоп' : (s.blob ? 'Записать ещё' : 'Записать');
+      if (rec.dataset.label !== label) {
+        rec.dataset.label = label;
+        rec.innerHTML = s.phase === 'recording' ? '<span class="rec-dot"></span>Стоп' : icon('mic') + label;
+      }
+    }
+    if (next) next.disabled = s.phase === 'starting' || s.phase === 'recording' || s.phase === 'sending';
+    if (sendRow) sendRow.hidden = !(s.blob && s.phase !== 'starting' && s.phase !== 'recording');
+    if (send) {
+      send.disabled = s.phase === 'sending' || s.phase === 'sent';
+      send.textContent = s.phase === 'sending' ? 'Отправляю…' : s.phase === 'sent' ? 'Отправлено' : 'Отправить учителю';
+    }
   }
 
   async function toggleRecording() {
     const s = speakState;
     if (!s) return;
-    const status = $('#speakStatus');
-    const btn = $('[data-record]');
-    if (s.rec && s.rec.state === 'recording') { s.rec.stop(); return; }
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
-      if (status) status.textContent = 'Этот браузер не поддерживает запись. Можно просто повторять вслух за образцом.';
+    if (s.phase === 'recording' && s.rec) {
+      try { s.rec.stop(); } catch (e) {
+        s.phase = 'error';
+        s.message = 'Не удалось остановить запись. Попробуйте ещё раз.';
+        syncSpeakingUi();
+      }
       return;
     }
+    if (s.phase === 'starting' || s.phase === 'sending') return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) {
+      s.phase = 'error';
+      s.message = 'Этот браузер не поддерживает запись. Можно просто повторять вслух за образцом.';
+      syncSpeakingUi();
+      return;
+    }
+    s.phase = 'starting';
+    s.message = 'Запрашиваю доступ к микрофону…';
+    syncSpeakingUi();
+    let stream;
     try {
-      s.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      s.chunks = [];
-      s.rec = new MediaRecorder(s.stream);
-      s.rec.ondataavailable = e => { if (e.data && e.data.size) s.chunks.push(e.data); };
-      s.rec.onstop = () => {
-        if (!s.rec) return;
-        const blob = new Blob(s.chunks, { type: s.rec.mimeType || 'audio/webm' });
-        if (s.url) URL.revokeObjectURL(s.url);
-        s.url = URL.createObjectURL(blob);
-        if (s.stream) { s.stream.getTracks().forEach(t => t.stop()); s.stream = null; }
-        const audio = $('#speakAudio');
-        if (audio) { audio.src = s.url; audio.hidden = false; }
-        if (status) status.textContent = 'Запись готова. Послушайте себя и сравните с образцом.';
-        if (btn) btn.innerHTML = icon('mic') + 'Записать ещё';
-      };
-      s.rec.start();
-      if (status) status.textContent = 'Идёт запись… Нажмите «Стоп», когда закончите.';
-      if (btn) btn.innerHTML = '<span class="rec-dot"></span>Стоп';
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch (e) {
-      if (status) status.textContent = 'Микрофон недоступен. Разрешите доступ в браузере или просто повторяйте вслух.';
+      if (speakState !== s) return;
+      s.phase = 'error';
+      s.message = 'Микрофон недоступен. Разрешите доступ в браузере или просто повторяйте вслух.';
+      syncSpeakingUi();
+      return;
+    }
+    if (speakState !== s) { stream.getTracks().forEach(t => t.stop()); return; }
+    if (s.stream) { s.stream.getTracks().forEach(t => t.stop()); s.stream = null; }
+    let rec;
+    try {
+      rec = new MediaRecorder(stream);
+    } catch (e) {
+      stream.getTracks().forEach(t => t.stop());
+      s.phase = 'error';
+      s.message = 'Не удалось начать запись в этом браузере. Попробуйте ещё раз.';
+      syncSpeakingUi();
+      return;
+    }
+    // Новая запись получает свой id и не перезаписывает предыдущую отправку.
+    if (s.url) { URL.revokeObjectURL(s.url); s.url = null; }
+    s.blob = null;
+    s.uploadId = null;
+    s.chunks = [];
+    s.stream = stream;
+    s.rec = rec;
+    rec.ondataavailable = e => { if (e.data && e.data.size && s.rec === rec) s.chunks.push(e.data); };
+    rec.onerror = () => {
+      if (speakState !== s || s.rec !== rec) return;
+      try { if (rec.state === 'recording') rec.stop(); } catch (e) {}
+    };
+    rec.onstop = () => {
+      if (speakState !== s || s.rec !== rec) return;
+      s.rec = null;
+      if (s.stream) { s.stream.getTracks().forEach(t => t.stop()); s.stream = null; }
+      const mime = rec.mimeType || (s.chunks[0] && s.chunks[0].type) || 'audio/webm';
+      const blob = new Blob(s.chunks, { type: mime });
+      s.chunks = [];
+      if (!blob.size) {
+        s.phase = 'error';
+        s.message = 'Запись получилась пустой. Попробуйте ещё раз.';
+        syncSpeakingUi();
+        return;
+      }
+      s.blob = blob;
+      s.uploadId = null;
+      if (s.url) URL.revokeObjectURL(s.url);
+      s.url = URL.createObjectURL(blob);
+      s.phase = 'ready';
+      s.message = 'Запись готова. Прослушайте себя или отправьте учителю.';
+      syncSpeakingUi();
+    };
+    try {
+      rec.start();
+    } catch (e) {
+      s.rec = null;
+      stream.getTracks().forEach(t => t.stop());
+      s.stream = null;
+      s.phase = 'error';
+      s.message = 'Не удалось начать запись в этом браузере. Попробуйте ещё раз.';
+      syncSpeakingUi();
+      return;
+    }
+    s.phase = 'recording';
+    s.message = 'Идёт запись… Нажмите «Стоп», когда закончите.';
+    syncSpeakingUi();
+  }
+
+  async function sendSpeaking() {
+    const s = speakState;
+    if (!s || !s.blob || s.phase === 'sending' || s.phase === 'sent') return;
+    const analytics = window.SP5_ANALYTICS;
+    if (!analytics || typeof analytics.submitWriting !== 'function' || analytics.enabled === false) {
+      s.phase = 'error';
+      s.message = 'Отправка недоступна: кабинет учителя не подключён. Запись осталась в браузере.';
+      syncSpeakingUi();
+      return;
+    }
+    const classCode = analytics.getClassCode ? String(analytics.getClassCode() || '').trim() : '';
+    if (!classCode) {
+      s.phase = 'error';
+      s.message = 'Чтобы отправить запись, укажите код класса в профиле. Без кода класса учитель её не увидит.';
+      syncSpeakingUi();
+      if (SP5.toast) SP5.toast('Сначала укажите код класса в профиле');
+      return;
+    }
+    const blob = s.blob;
+    s.phase = 'sending';
+    s.message = 'Отправляю запись…';
+    syncSpeakingUi();
+    try {
+      const dataUrl = await blobToDataUrl(blob);
+      if (speakState !== s || s.blob !== blob) return;
+      if (!/^data:audio\//i.test(dataUrl)) throw new Error('не удалось подготовить аудио');
+      const chunks = splitDataUrl(dataUrl, SPEAK_CHUNK);
+      if (!chunks.length) throw new Error('запись пустая');
+      let id = s.uploadId;
+      if (!id) { id = speakId(); s.uploadId = id; }
+      const module = speakModule(id, s.items[s.i].en);
+      // После начала отправки доводим все фрагменты до конца, даже если ученик закроет окно.
+      for (let i = 0; i < chunks.length; i++) {
+        if (speakState === s && s.blob === blob) {
+          s.message = 'Отправляю запись… Фрагмент ' + (i + 1) + ' из ' + chunks.length;
+          syncSpeakingUi();
+        }
+        await analytics.submitWriting({
+          module: module,
+          lesson: speakLesson(i + 1, chunks.length),
+          text: chunks[i]
+        });
+      }
+      if (speakState === s && s.blob === blob) {
+        s.phase = 'sent';
+        s.message = 'Запись отправлена учителю. Она появится в кабинете на вкладке «Голос».';
+        syncSpeakingUi();
+      }
+      if (SP5.toast) SP5.toast('Запись отправлена учителю');
+    } catch (err) {
+      const why = err && err.message ? String(err.message) : 'проверьте подключение к интернету';
+      if (speakState === s && s.blob === blob) {
+        s.phase = 'error';
+        s.message = 'Не удалось отправить запись: ' + why + '. Попробуйте ещё раз.';
+        syncSpeakingUi();
+      } else if (SP5.toast) {
+        SP5.toast('Не удалось отправить запись: ' + why);
+      }
     }
   }
 
   function nextSpeaking() {
     const s = speakState;
     if (!s) return;
+    if (s.phase === 'starting' || s.phase === 'recording' || s.phase === 'sending') return;
     cleanupMedia();
     if (s.i >= s.items.length - 1) {
       $('#speakingBody').innerHTML =
@@ -1361,22 +1668,31 @@
         '<div class="sp5-actions"><button class="sp5-btn primary" type="button" data-repeat-speak>Ещё раз</button>' +
         '<button class="sp5-btn" type="button" data-close-modal>Закрыть</button></div></div></div>';
       const rep = $('[data-repeat-speak]');
-      if (rep) rep.addEventListener('click', () => { s.i = 0; renderSpeaking(); });
+      if (rep) rep.addEventListener('click', () => { cleanupMedia(); s.i = 0; renderSpeaking(); });
       return;
     }
     s.i++;
-    s.url = null;
-    s.rec = null;
     renderSpeaking();
   }
 
   function cleanupMedia() {
     const s = speakState;
     if (!s) return;
-    if (s.rec && s.rec.state === 'recording') { try { s.rec.stop(); } catch (e) {} }
+    const rec = s.rec;
+    s.rec = null;
+    if (rec) {
+      rec.ondataavailable = null;
+      rec.onstop = null;
+      rec.onerror = null;
+      try { if (rec.state !== 'inactive') rec.stop(); } catch (e) {}
+    }
     if (s.stream) { s.stream.getTracks().forEach(t => t.stop()); s.stream = null; }
     if (s.url) { URL.revokeObjectURL(s.url); s.url = null; }
-    s.rec = null;
+    s.chunks = [];
+    s.blob = null;
+    s.uploadId = null;
+    s.phase = 'idle';
+    s.message = '';
   }
 
   function cleanupSpeaking() {
@@ -2163,6 +2479,16 @@
     });
   }
 
+  function promoteMobileModules() {
+    const mh = document.querySelector('.mobile-home');
+    const grid = document.getElementById('mhGrid');
+    if (!mh || !grid) return;
+    const anchor = document.getElementById('nextHero') || mh.querySelector('.mh-hero');
+    if (anchor && anchor.parentElement === mh && grid.previousElementSibling !== anchor) {
+      anchor.insertAdjacentElement('afterend', grid);
+    }
+  }
+
   /* --------------------------------------------------------------- PWA */
   function installApp() {
     if (!deferredPrompt) { SP5.toast('Установка недоступна в этом браузере'); return; }
@@ -2316,6 +2642,7 @@
   applyPrefs();
   addTools();
   renderNextHero();
+  promoteMobileModules();
   document.addEventListener('sp5:last', renderNextHero);
   registerSW();
   setTimeout(showWelcome, 1100);
@@ -2354,6 +2681,7 @@
     openFinalTest: openFinalTest,
     openLibrary: openLibrary,
     openProfile: openProfile,
+    openSpeaking: openSpeaking,
     openWelcome: () => { writeJSON('sp5.welcome', false); openModal(welcomeModal); }
   };
 

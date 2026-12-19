@@ -1,0 +1,15 @@
+/* Spotlight 5: модели письма, согласованные с инструкциями. */
+window.SPOTLIGHT_WRITING_FIXES = {
+  "Starter|leaf|Write about yourself": "My name is Misha. I am eleven. I am from Russia. I like English and Art. My school is big and friendly.",
+  "School days|leaf|Write about your school day": "On Monday I have six lessons. They are Russian, Maths, English, History, Art and PE. My favourite subject is English. At break I play with my friends. After school I go home and do my homework. There is no swimming pool at our school.",
+  "That's me|leaf|Write about your favourite thing": "I have got an old camera. It is from my uncle. It is black and small. I like it because I take photos of my friends. My favourite photo is a picture of our cat. It is on my desk now.",
+  "My home, my castle|leaf|Describe your home": "My room is small but cosy. There is a bed, a desk and a bookcase. My desk is next to the window. There are some posters on the wall. I like my room because it is quiet. From my window I can see the garden.",
+  "My family|leaf|Write about your family": "There are four people in my family. My mum is a teacher. She is kind and clever. My dad is an engineer. My sister is funny. We often play board games together in the evening.",
+  "World animals|leaf|Write about an animal": "The snow leopard lives in the mountains. It eats meat. It can jump very high. It has got thick fur and a long tail. It is a rare animal. We must protect it because every animal is important for nature.",
+  "Round the clock|leaf|My day": "I get up at seven. I have breakfast and go to school. Lessons start at eight. After school I do my homework and walk the dog. In the evening I read a book. I go to bed at ten. On Sunday I do not get up at seven.",
+  "In all weathers|leaf|Weather in my city": "Today it is cold and snowy. I am wearing a warm coat, a scarf and gloves. My sister is making a snowman. My parents are drinking tea. The streets are white with snow. I like snowy weather.",
+  "Special days|leaf|My favourite holiday": "My favourite holiday is New Year. We celebrate it at home. There is a lot of food on the table. We eat salads, fruit and sweets. I usually get a nice present from my parents. I like it because the whole family is together.",
+  "Modern living|leaf|My last shopping trip": "Last Saturday I went to the shop with my dad. I bought a new notebook and a pen. The notebook cost 100 roubles. We didn't buy any sweets because I wanted to buy a present for my mum. I paid by card.",
+  "Holidays|leaf|My best holiday": "Last summer I went to the village with my grandparents. We travelled by car. It was a long but interesting journey. I swam in the river and played with my dog. The weather was warm every day. The brightest moment was a boat trip on the lake. I had a great time.",
+  "Exam prep|leaf|A letter to Alex": "Hi Alex! My name is Sasha. I am eleven. I live in Angarsk. There are four people in my family: mum, dad, my sister and me. My favourite day is Saturday because I play football. Write back soon! What is your favourite day?"
+};

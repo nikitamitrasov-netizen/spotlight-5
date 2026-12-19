@@ -627,6 +627,7 @@
         '<button class="teacher-tab" type="button" data-teacher-tab="modules">Модули</button>' +
         '<button class="teacher-tab" type="button" data-teacher-tab="assignments">Задания</button>' +
         '<button class="teacher-tab" type="button" data-teacher-tab="writings">Работы</button>' +
+        '<button class="teacher-tab" type="button" data-teacher-tab="voice">Голос</button>' +
         '<button class="teacher-tab" type="button" data-teacher-tab="errors">Ошибки</button>' +
         '<button class="teacher-tab" type="button" data-teacher-tab="common">Общие ошибки</button>' +
         '<button class="teacher-tab" type="button" data-teacher-tab="events">События</button>' +
@@ -781,6 +782,128 @@
       .sort((a, b) => b.wrong - a.wrong || b.rate - a.rate);
   }
 
+  /* --------------------------------------------------- voice recordings */
+  // Аудио хранится в writings без новой схемы: один data URL разбит на части.
+  // module: SPEAK:<id>:<phrase>, lesson_code: SPK-<part>-<total>.
+  function isVoiceModule(module) {
+    return /^SPEAK:/i.test(String(module || ''));
+  }
+
+  function parseVoiceModule(module) {
+    const value = String(module || '');
+    if (!isVoiceModule(value)) return null;
+    const rest = value.slice(value.indexOf(':') + 1);
+    const sep = rest.indexOf(':');
+    return {
+      id: sep >= 0 ? rest.slice(0, sep) : rest,
+      phrase: sep >= 0 ? rest.slice(sep + 1).trim() : ''
+    };
+  }
+
+  function parseVoiceLesson(code) {
+    const m = /^SPK-(\d{1,6})-(\d{1,6})$/i.exec(String(code || '').trim());
+    if (!m) return null;
+    const index = Number(m[1]);
+    const total = Number(m[2]);
+    if (!Number.isInteger(index) || !Number.isInteger(total) || index < 1 || total < 1 || index > total) return null;
+    return { index: index, total: total };
+  }
+
+  function groupVoiceRecordings(rows) {
+    const groups = new Map();
+    (rows || []).forEach(row => {
+      if (!row || !isVoiceModule(row.module)) return;
+      const module = String(row.module);
+      const studentCode = String(row.student_code || '');
+      const key = studentCode + '\u0000' + module;
+      let group = groups.get(key);
+      if (!group) {
+        const parsedModule = parseVoiceModule(module) || { phrase: '' };
+        group = {
+          key: key,
+          studentCode: studentCode,
+          studentName: '',
+          module: module,
+          phrase: parsedModule.phrase || 'Фраза не указана',
+          updatedAt: row.updated_at || '',
+          chunks: new Map(),
+          totals: new Set(),
+          malformed: 0
+        };
+        groups.set(key, group);
+      }
+      if (!group.studentName && row.student_name) group.studentName = String(row.student_name);
+      if (row.updated_at && (!group.updatedAt || String(row.updated_at) > String(group.updatedAt))) group.updatedAt = row.updated_at;
+      const part = parseVoiceLesson(row.lesson_code);
+      if (!part) { group.malformed++; return; }
+      group.totals.add(part.total);
+      const previous = group.chunks.get(part.index);
+      if (!previous || String(row.updated_at || '') >= String(previous.updatedAt || '')) {
+        group.chunks.set(part.index, { body: row.body == null ? '' : String(row.body), updatedAt: row.updated_at || '' });
+      }
+    });
+    return Array.from(groups.values()).map(group => {
+      const issues = [];
+      const totals = Array.from(group.totals);
+      const total = totals.length === 1 ? totals[0] : 0;
+      if (totals.length > 1) issues.push('Фрагменты относятся к разным версиям записи.');
+      if (group.malformed) issues.push('Часть фрагментов повреждена.');
+      if (!totals.length && !group.malformed) issues.push('Не найдены номера фрагментов.');
+      const missing = [];
+      if (total > 0) {
+        for (let index = 1; index <= total; index++) if (!group.chunks.has(index)) missing.push(index);
+      }
+      let dataUrl = '';
+      if (!issues.length && !missing.length && total > 0) {
+        const parts = [];
+        for (let index = 1; index <= total; index++) parts.push(group.chunks.get(index).body);
+        dataUrl = parts.join('');
+        if (!/^data:audio\//i.test(dataUrl)) issues.push('Собранные фрагменты не являются аудиофайлом.');
+      }
+      return {
+        key: group.key,
+        studentCode: group.studentCode,
+        studentName: group.studentName || group.studentCode || 'Без имени',
+        module: group.module,
+        phrase: group.phrase,
+        updatedAt: group.updatedAt,
+        expectedTotal: total,
+        received: group.chunks.size,
+        missing: missing,
+        issues: issues,
+        dataUrl: dataUrl,
+        complete: !issues.length && !missing.length && !!dataUrl
+      };
+    }).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)) ||
+      String(a.studentName).localeCompare(String(b.studentName), 'ru'));
+  }
+
+  function formatMissingParts(numbers) {
+    const shown = numbers.slice(0, 12).join(', ');
+    return numbers.length > 12 ? shown + ' и ещё ' + (numbers.length - 12) : shown;
+  }
+
+  // В writings попадают и тексты, и части аудио. Читаем все страницы (до 10 000 строк),
+  // иначе лимит в 1000 строк Supabase мог бы обрезать запись посередине.
+  async function loadWritings(client, cls) {
+    const pageSize = 1000;
+    let all = [];
+    for (let from = 0; from < 10000; from += pageSize) {
+      const { data, error } = await client
+        .from('writings')
+        .select('*')
+        .eq('class_id', cls.id)
+        .order('updated_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(from, from + pageSize - 1);
+      if (error) return { data: all, error: error };
+      const batch = data || [];
+      all = all.concat(batch);
+      if (batch.length < pageSize) return { data: all, error: null };
+    }
+    return { data: all, error: null };
+  }
+
   async function loadReport(client, cls) {
     const host = $('#teacherReport', modal);
     if (!host) return;
@@ -806,18 +929,21 @@
       if (batch.length < pageSize) break;
       from += pageSize;
     }
-    let assignments = [], writings = [], notes = [];
+    let assignments = [], writings = [], notes = [], writingsError = '';
     try {
       const [a, w, n] = await Promise.all([
         client.from('assignments').select('*').eq('class_id', cls.id).order('created_at', { ascending: false }),
-        client.from('writings').select('*').eq('class_id', cls.id).order('updated_at', { ascending: false }).limit(200),
+        loadWritings(client, cls),
         client.from('student_notes').select('*').eq('class_id', cls.id)
       ]);
       assignments = a.data || [];
+      if (w.error) writingsError = w.error.message || 'ошибка загрузки';
       writings = w.data || [];
       notes = n.data || [];
-    } catch (e) {}
-    teacherState = { client, cls, rows: rows, assignments, writings, notes };
+    } catch (e) {
+      if (!writingsError) writingsError = (e && e.message) ? e.message : 'ошибка сети';
+    }
+    teacherState = { client, cls, rows: rows, assignments, writings, notes, writingsError };
     renderTeacherReport();
   }
 
@@ -892,7 +1018,9 @@
       : null;
     const overallAvg = avgOf(tests);
 
-    if (!rows.length) {
+    // Работы, голос и задания читаются из своих таблиц и видны даже в новом классе без событий.
+    const noEventTabs = { assignments: 1, writings: 1, voice: 1 };
+    if (!rows.length && !noEventTabs[teacherTab]) {
       host.innerHTML = '<div class="teacher-empty"><b>Пока нет событий</b><span>Отправьте ученикам ссылку класса и попросите открыть хотя бы один урок или тест.</span></div>';
       return;
     }
@@ -1121,7 +1249,13 @@
     }
 
     if (teacherTab === 'writings') {
-      const writings = teacherState.writings || [];
+      if (teacherState.writingsError) {
+        host.innerHTML = '<div class="teacher-error">Не удалось загрузить работы: ' + esc(teacherState.writingsError) + '</div>';
+        return;
+      }
+      // Голосовые записи лежат в writings отдельными служебными строками SPEAK.
+      // В список письменных работ они не попадают.
+      const writings = (teacherState.writings || []).filter(w => !isVoiceModule(w.module));
       host.innerHTML = '<div class="teacher-section"><div class="teacher-section-head"><h3>Письменные работы</h3><span>То, что ученики отправили учителю</span></div>' +
         '<div class="teacher-writings">' +
         (writings.length ? writings.map(w =>
@@ -1130,6 +1264,41 @@
             '<pre>' + esc(w.body) + '</pre></details>'
         ).join('') : '<div class="teacher-empty"><b>Пока нет работ</b><span>Ученик отправит мини-письмо из урока Writing.</span></div>') +
         '</div></div>';
+      return;
+    }
+
+    if (teacherTab === 'voice') {
+      const voices = groupVoiceRecordings(teacherState.writings || []);
+      let content = '';
+      if (teacherState.writingsError) {
+        content = '<div class="teacher-error">Не удалось загрузить голосовые записи: ' + esc(teacherState.writingsError) + '</div>';
+      } else if (!voices.length) {
+        content = '<div class="teacher-empty"><b>Пока нет голосовых записей</b><span>Ученик записывает фразу в разделе «Говорение» и нажимает «Отправить учителю».</span></div>';
+      } else {
+        content = '<div class="teacher-voices">' + voices.map(v => {
+          const loaded = v.received + (v.expectedTotal > 0 ? ' из ' + v.expectedTotal : '');
+          const head = '<div class="teacher-voice-head"><div class="teacher-voice-who"><b>' + esc(v.studentName) + '</b>' +
+            (v.studentName !== v.studentCode && v.studentCode ? '<span>' + esc(v.studentCode) + '</span>' : '') + '</div>' +
+            '<time class="teacher-voice-time" datetime="' + esc(v.updatedAt) + '">' + fmtDate(v.updatedAt) + '</time></div>';
+          const phrase = '<p class="teacher-voice-phrase">' + esc(v.phrase) + '</p>';
+          const meta = '<div class="teacher-voice-meta">' +
+            (v.complete ? 'Фрагментов: ' + v.expectedTotal : 'Загружено фрагментов: ' + loaded) + '</div>';
+          if (v.complete) {
+            return '<article class="teacher-voice">' + head + phrase +
+              '<audio controls preload="metadata" src="' + esc(v.dataUrl) + '"></audio>' + meta + '</article>';
+          }
+          const warning = [
+            v.missing.length ? 'Не загружены фрагменты: ' + formatMissingParts(v.missing) + '.' : '',
+            v.issues.join(' ')
+          ].filter(Boolean).join(' ');
+          return '<article class="teacher-voice is-incomplete">' + head + phrase +
+            '<div class="teacher-voice-missing" role="status"><b>Запись не собрана полностью.</b>' +
+              esc(warning) + ' Попросите ученика отправить запись ещё раз.</div>' + meta + '</article>';
+        }).join('') + '</div>';
+      }
+      host.innerHTML = '<div class="teacher-section"><div class="teacher-section-head"><h3>Голосовые записи</h3><span>Фразы из раздела «Говорение»</span></div>' +
+        content +
+        '</div><div class="teacher-note">Запись хранится в writings частями: модуль начинается с SPEAK:, номер фрагмента указан в коде урока. В письменные работы такие строки не попадают. Если часть фрагментов не загрузилась, запись не воспроизводится и об этом сказано в карточке.</div>';
       return;
     }
 
@@ -1408,6 +1577,8 @@
   window.SP5_ANALYTICS = {
     track: track,
     flush: flush,
+    submitWriting: submitWriting,
+    groupVoiceRecordings: groupVoiceRecordings,
     openTeacher: openTeacher,
     askClassCode: askClassCode,
     askStudentName: editStudentName,
@@ -1426,7 +1597,7 @@
 
   window.addEventListener('online', flush);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
-  setInterval(flush, 20000);
+  setInterval(() => { if (document.visibilityState === 'visible') flush(); }, 20000);
 
   if (new URLSearchParams(window.location.search).get('teacher') === '1') {
     setTeacherMode(true);

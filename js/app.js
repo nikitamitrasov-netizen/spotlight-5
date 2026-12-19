@@ -35,7 +35,9 @@
     lessonCode: null,
     view: STORE.get('sp5.view', 'grid'),
     panelOpen: false,
+    panelReturnFocus: null,
     cardsOpen: false,
+    cardsReturnFocus: null,
     progress: new Set(STORE.get('sp5.progress', [])),
     cam: { x: 0, y: 0, s: 1, fx: 0, fy: 0, fs: 1, tx: 0, ty: 0, ts: 1, t0: null, dur: 0 },
     searchItems: [],
@@ -115,21 +117,6 @@
           const firstIsLead = blocks[0] && blocks[0].type === 'lead';
           if (ex.why) blocks.splice(firstIsLead ? 1 : 0, 0, { type: 'why', text: ex.why });
           if (ex.mistake) blocks.push({ type: 'mistake', wrong: ex.mistake.wrong, right: ex.mistake.right, note: ex.mistake.note || '' });
-          if (ex.tasks && ex.tasks.length) {
-            const hasRule = blocks.some(b => b.type === 'rule');
-            const hasNote = blocks.some(b => b.type === 'note');
-            const intro = ex.taskIntro || (hasRule
-              ? 'Сделай задание письменно, а потом проверь по ответу. Если ошибся — вернись к правилу выше.'
-              : hasNote
-                ? 'Ответь своими словами, а потом сравни с вариантом. Главное — не подглядывать сразу.'
-                : 'Сначала попробуй вспомнить слово или фразу, а потом открой ответ. Так запоминается лучше.');
-            blocks.push({
-              type: 'task',
-              title: ex.taskTitle || 'Проверь себя',
-              intro: intro,
-              items: ex.tasks
-            });
-          }
           lf.blocks = blocks;
         });
       });
@@ -159,19 +146,169 @@
   }
 
   function applyGrammarPractice() {
-    const packs = window.SPOTLIGHT_GRAMMAR || {};
+    const packs = window.SPOTLIGHT_GRAMMAR_BY_LEAF || {};
+    const extra = window.SPOTLIGHT_GRAMMAR_BY_LEAF_EXTRA || {};
     (window.SPOTLIGHT.modules || []).forEach(md => {
-      const items = packs[md.title];
-      if (!items || !items.length) return;
+      const byLeaf = packs[md.title];
+      const extraByLeaf = extra[md.title] || {};
+      if (!byLeaf && !Object.keys(extraByLeaf).length) return;
       (md.branches || []).forEach(bd => {
-        if (bd.title !== 'Grammar') return;
         (bd.leaves || []).forEach(lf => {
+          const items = (byLeaf && byLeaf[lf.title]) || extraByLeaf[lf.title];
+          if (!items || !items.length) return;
           lf.blocks = (lf.blocks || []).concat([{
             type: 'choice',
             title: 'Грамматический тренажёр',
-            intro: '12 заданий по грамматике модуля. Проверяй себя по одному вопросу — ошибка подсветится сразу.',
+            intro: 'Задания только по этому правилу. Выбирай ответ и проверяй себя.',
             items: items
           }]);
+        });
+      });
+    });
+  }
+
+  function stripUncheckableTasks() {
+    (window.SPOTLIGHT.modules || []).forEach(md => {
+      (md.branches || []).forEach(bd => {
+        (bd.leaves || []).forEach(lf => {
+          lf.blocks = (lf.blocks || []).filter(b => b && b.type !== 'task');
+        });
+      });
+    });
+  }
+
+  function stripRussianNotes() {
+    (window.SPOTLIGHT.modules || []).forEach(md => {
+      (md.branches || []).forEach(bd => {
+        (bd.leaves || []).forEach(lf => {
+          lf.blocks = (lf.blocks || []).filter(b => !b || b.type !== 'note');
+        });
+      });
+    });
+  }
+
+  function removeEmptyLeaves() {
+    (window.SPOTLIGHT.modules || []).forEach(md => {
+      (md.branches || []).forEach(bd => {
+        bd.leaves = (bd.leaves || []).filter(lf => (lf.blocks || []).length > 0);
+      });
+    });
+  }
+
+  function applySpeakingTasks() {
+    (window.SPOTLIGHT.modules || []).forEach((md, mi) => {
+      (md.branches || []).forEach((bd, bi) => {
+        if (!/^(Speaking|First phrases)$/i.test(bd.title || '')) return;
+        (bd.leaves || []).forEach((lf, li) => {
+          let count = 0;
+          (lf.blocks || []).forEach(b => {
+            if (b.type === 'phrase') (b.items || []).forEach(p => {
+              if (p && p[0] && /[A-Za-z]/.test(String(p[0]))) count += 1;
+            });
+          });
+          if (!count) return;
+          lf.blocks.unshift({
+            type: 'speaking',
+            title: 'Задание на говорение',
+            count: count,
+            leafId: 'm' + mi + 'b' + bi + 'l' + li
+          });
+        });
+      });
+    });
+  }
+
+  function applyStudyTips() {
+    const tips = window.SPOTLIGHT_STUDY_TIPS || {};
+    Object.keys(tips).forEach(function (id) {
+      const m = /^m(\d+)b(\d+)l(\d+)$/.exec(id);
+      if (!m) return;
+      const md = (window.SPOTLIGHT.modules || [])[+m[1]];
+      const bd = md && (md.branches || [])[+m[2]];
+      const lf = bd && (bd.leaves || [])[+m[3]];
+      if (lf) lf.blocks = (lf.blocks || []).concat(tips[id]);
+    });
+  }
+
+  function applyMiniGames() {
+    const packs = window.SPOTLIGHT_MINI_GAMES || {};
+    (window.SPOTLIGHT.modules || []).forEach(md => {
+      const byLeaf = packs[md.title];
+      if (!byLeaf) return;
+      const blocks = [];
+      Object.keys(byLeaf).forEach(function (key) {
+        (byLeaf[key] || []).forEach(function (block) {
+          block.__arenaModule = md.title;
+          blocks.push(block);
+        });
+      });
+      if (!blocks.length) return;
+      md.branches = md.branches || [];
+      md.branches.push({
+        title: 'Мини-игры',
+        ru: 'Игры для повторения слов и фраз',
+        icon: '🎮',
+        leaves: [{
+          title: 'Мини-игры',
+          ru: 'Найди пары и собери фразы',
+          blocks: blocks
+        }]
+      });
+    });
+  }
+
+  function applyReadingExtra() {
+    const extra = window.SPOTLIGHT_READING_EXTRA || {};
+    (window.SPOTLIGHT.modules || []).forEach((md, mi) => {
+      (md.branches || []).forEach((bd, bi) => {
+        (bd.leaves || []).forEach((lf, li) => {
+          const items = extra['m' + mi + 'b' + bi + 'l' + li];
+          const block = (lf.blocks || []).find(b => b.type === 'choice' && b.title === 'Понял ли ты текст?');
+          if (items && block) block.items = (block.items || []).concat(items);
+        });
+      });
+    });
+  }
+
+  function applyWritingBlocks() {
+    (window.SPOTLIGHT.modules || []).forEach((md, mi) => {
+      (md.branches || []).forEach((bd) => {
+        (bd.leaves || []).forEach((lf) => {
+          const blocks = lf.blocks || [];
+          const promptBlocks = blocks.filter(b => b.type === 'task' && /Письменное задание/.test(b.title || ''));
+          const modelBlocks = blocks.filter(b => b.type === 'task' && /Сверься с образцом/.test(b.title || ''));
+          if (!promptBlocks.length) return;
+          const prompts = [];
+          const models = [];
+          promptBlocks.forEach(b => (b.items || []).forEach(it => { if (it && it.q) prompts.push(it.q); }));
+          modelBlocks.forEach(b => (b.items || []).forEach(it => { if (it && it.a) models.push(it.a); }));
+          if (!prompts.length) return;
+          const key = md.title + '|leaf|' + lf.title;
+          const saved = readWritings()[key];
+          const writeBlock = {
+            type: 'write',
+            title: 'Мини-письмо',
+            prompt: prompts.join(' '),
+            model: models.join(' '),
+            draft: saved && saved.text ? saved.text : '',
+            writeKey: key,
+            modId: 'm' + mi,
+            module: md.title,
+            lessonCode: 'W' + mi,
+            lessonTitle: lf.title
+          };
+          const writingFix = (window.SPOTLIGHT_WRITING_FIXES || {})[key];
+          if (writingFix) writeBlock.model = writingFix;
+          const out = [];
+          let inserted = false;
+          blocks.forEach(b => {
+            if (b.type === 'task' && /Письменное задание|Сверься с образцом/.test(b.title || '')) {
+              if (!inserted) { out.push(writeBlock); inserted = true; }
+              return;
+            }
+            out.push(b);
+          });
+          lf.blocks = out;
         });
       });
     });
@@ -185,79 +322,139 @@
     return n;
   }
 
+  function uniquePairs(list) {
+    const seen = new Set();
+    const out = [];
+    (list || []).forEach(item => {
+      if (!item || !item[0] || !item[1]) return;
+      const key = String(item[0]).toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push(item);
+    });
+    return out;
+  }
+
+  function optionKey(value) {
+    const key = String(value || '').toLowerCase()
+      .replace(/\([^)]*\)/g, '')
+      .replace(/[!?.,;:"'«»\s-]+/g, ' ')
+      .trim();
+    if (key === 'который час' || key === 'сколько времени') return 'time-question';
+    return key;
+  }
+
+  function scopedOptions(correct, pool) {
+    const variants = [];
+    const seen = new Set([optionKey(correct)]);
+    (pool || []).forEach(value => {
+      const text = String(value);
+      const key = optionKey(text);
+      if (seen.has(key)) return;
+      seen.add(key);
+      variants.push(text);
+    });
+    const picked = shuffle(variants).slice(0, 3);
+    if (!picked.length) return null;
+    const options = shuffle([correct].concat(picked));
+    return { options: options, correct: options.indexOf(correct) };
+  }
+
   function makeSupplementalPractice(leaf, mod, limit) {
-    const wordPool = (moduleWords(mod) || []).filter(w => w && w[0] && w[1]);
     const leafWords = [];
     const phrases = [];
-    const examples = [];
     (leaf.blocks || []).forEach(b => {
       if (b.type === 'words') (b.items || []).forEach(w => { if (w && w[0] && w[1]) leafWords.push(w); });
       if (b.type === 'phrase') (b.items || []).forEach(p => { if (p && p[0] && p[1]) phrases.push(p); });
-      if (b.type === 'rule') (b.items || []).forEach(r => (r.examples || []).forEach(ex => { if (ex && ex[0]) examples.push(ex); }));
-      if (b.type === 'text') (b.glossary || []).forEach(w => { if (w && w[0] && w[1]) leafWords.push(w); });
     });
+    const words = uniquePairs(leafWords);
+    const uniquePhrases = uniquePairs(phrases).filter(p => /[A-Za-z]/.test(String(p[0])));
+    const wordPool = words.map(w => w[1]);
+    const phrasePool = uniquePhrases.map(p => p[1]).concat(wordPool);
     const usedQ = new Set();
-    const usedWords = new Set();
     const items = [];
 
-    const optionsFor = (correct, pool, type) => {
-      const variants = Array.from(new Set(pool.filter(x => x && x !== correct)));
-      const chosen = [correct].concat(shuffle(variants).slice(0, 3));
-      while (chosen.length < 4) chosen.push(type === 'ru' ? '—' : '…');
-      const shuffled = shuffle(chosen);
-      return { options: shuffled, correct: shuffled.indexOf(correct) };
-    };
-
     const addWord = (w) => {
+      if (items.length >= limit) return;
       const q = 'Как переводится «' + w[0] + '»?';
-      if (items.length >= limit || usedQ.has(q)) return;
-      const pool = wordPool.map(x => x[1]).concat(leafWords.map(x => x[1]));
-      const pack = optionsFor(w[1], pool, 'ru');
-      usedQ.add(q); usedWords.add(String(w[0]).toLowerCase());
+      if (usedQ.has(q)) return;
+      const pack = scopedOptions(String(w[1]), wordPool);
+      if (!pack) return;
+      usedQ.add(q);
       items.push({ q: q, options: pack.options, correct: pack.correct, explain: w[0] + ' — ' + w[1] });
     };
 
     const addPhrase = (p) => {
+      if (items.length >= limit) return;
       const q = 'Что значит «' + p[0] + '»?';
-      if (items.length >= limit || usedQ.has(q)) return;
-      const pool = phrases.map(x => x[1]).concat(wordPool.map(x => x[1]));
-      const pack = optionsFor(p[1], pool, 'ru');
+      if (usedQ.has(q)) return;
+      const pack = scopedOptions(String(p[1]), phrasePool);
+      if (!pack) return;
       usedQ.add(q);
       items.push({ q: q, options: pack.options, correct: pack.correct, explain: p[0] + ' — ' + p[1] });
     };
 
-    const addExample = (ex) => {
-      const words = String(ex[0]).split(/\s+/);
-      let target = '';
-      for (const w of words) {
-        const clean = w.replace(/[^A-Za-z']/g, '');
-        if (clean.length >= 3 && /[A-Za-z]/.test(clean)) { target = clean; break; }
-      }
-      if (!target) return;
-      const blanked = String(ex[0]).replace(new RegExp('\\b' + target.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\b'), '______');
-      const q = 'Вставь слово: ' + blanked;
-      if (items.length >= limit || usedQ.has(q)) return;
-      const pool = wordPool.map(x => x[0]).concat(examples.map(x => String(x[0]).split(/\s+/)[0]));
-      const pack = optionsFor(target, pool, 'en');
-      usedQ.add(q);
-      items.push({ q: q, options: pack.options, correct: pack.correct, explain: ex[0] + ' — ' + (ex[1] || '') });
-    };
-
-    const uniqueLeaf = [];
-    const seen = new Set();
-    leafWords.forEach(w => {
-      const key = String(w[0]).toLowerCase();
-      if (seen.has(key)) return;
-      seen.add(key); uniqueLeaf.push(w);
-    });
-    uniqueLeaf.slice(0, 6).forEach(addWord);
-    phrases.slice(0, 3).forEach(addPhrase);
-    examples.slice(0, 3).forEach(addExample);
-    for (const w of shuffle(wordPool)) {
-      if (items.length >= limit) break;
-      if (!usedWords.has(String(w[0]).toLowerCase())) addWord(w);
-    }
+    words.slice(0, 6).forEach(addWord);
+    uniquePhrases.slice(0, 3).forEach(addPhrase);
+    words.slice(6).forEach(addWord);
+    uniquePhrases.slice(3).forEach(addPhrase);
     return items.slice(0, limit);
+  }
+
+  function makeNumbersPractice() {
+    return {
+      type: 'gap',
+      title: 'Числа: написание и цифры',
+      intro: 'Впиши английское слово или число цифрами. Проверка сразу покажет, верно ли написано.',
+      items: [
+        { q: 'Напиши по-английски число 3: ______.', answer: 'three', hint: '3' },
+        { q: 'Напиши цифрами число twelve: ______.', answer: '12', hint: 'двенадцать' },
+        { q: 'Напиши по-английски число 7: ______.', answer: 'seven', hint: '7' },
+        { q: 'Напиши цифрами число fifteen: ______.', answer: '15', hint: 'пятнадцать' },
+        { q: 'Напиши по-английски число 20: ______.', answer: 'twenty', hint: '20' },
+        { q: 'Напиши цифрами число eighteen: ______.', answer: '18', hint: 'восемнадцать' },
+        { q: 'Напиши по-английски число 11: ______.', answer: 'eleven', hint: '11' },
+        { q: 'Напиши цифрами число thirteen: ______.', answer: '13', hint: 'тринадцать' },
+        { q: 'Напиши по-английски число 5: ______.', answer: 'five', hint: '5' },
+        { q: 'Напиши цифрами число two: ______.', answer: '2', hint: 'два' }
+      ]
+    };
+  }
+
+  function makeSpellingPractice(leaf, limit) {
+    const raw = [];
+    (leaf.blocks || []).forEach(b => {
+      if (b.type === 'words') (b.items || []).forEach(w => { if (w && w[0] && w[1]) raw.push(w); });
+    });
+    const words = uniquePairs(raw);
+    if (!words.length || limit < 1) return null;
+    return {
+      type: 'gap',
+      title: 'Напиши слова по-английски',
+      intro: 'Вспомни слово и впиши его. Регистр и лишние пробелы не важны.',
+      items: words.slice(0, limit).map(w => ({
+        q: 'Напиши по-английски: «' + String(w[1]).replace(/<[^>]+>/g, '') + '». Ответ: ______.',
+        answer: String(w[0]),
+        accepted: spellingVariants(w[0]),
+        hint: 'Первая буква: ' + String(w[0]).charAt(0) + '.'
+      }))
+    };
+  }
+
+  function spellingVariants(answer) {
+    const raw = String(answer || '').trim();
+    const parts = raw.split(/\s*[—–\/|]\s*/).map(s => s.trim()).filter(Boolean);
+    const out = [raw].concat(parts);
+    parts.forEach(part => {
+      if (/^the\s+/i.test(part)) out.push(part.replace(/^the\s+/i, ''));
+    });
+    const seen = new Set();
+    return out.filter(part => {
+      const key = normalizeAnswer(part);
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
   }
 
   function applySupplementalPractice() {
@@ -266,15 +463,26 @@
       if (!mod) return;
       (md.branches || []).forEach(bd => {
         (bd.leaves || []).forEach(lf => {
-          if (supplementalCount(lf.blocks) >= 10) return;
-          const items = makeSupplementalPractice(lf, mod, 10);
+          if (lf.title === 'Alphabet') return;
+          if (md.title === 'Starter' && lf.title === 'Numbers 1–20') {
+            lf.blocks = (lf.blocks || []).concat([makeNumbersPractice()]);
+            return;
+          }
+          const auto = supplementalCount(lf.blocks);
+          if (auto >= 8) return;
+          const items = makeSupplementalPractice(lf, mod, Math.min(5, 8 - auto));
           if (items.length) {
             lf.blocks = (lf.blocks || []).concat([{
               type: 'choice',
               title: 'Дополнительная практика',
-              intro: '10 заданий по словам, фразам и примерам этого раздела.',
+              intro: 'Задания только по словам и фразам этого раздела.',
               items: items
             }]);
+          }
+          const after = supplementalCount(lf.blocks);
+          if (after < 9) {
+            const spelling = makeSpellingPractice(lf, Math.min(3, 9 - after));
+            if (spelling) lf.blocks = (lf.blocks || []).concat([spelling]);
           }
         });
       });
@@ -346,6 +554,11 @@
     NODES.forEach(n => { if (n.parent) mountLink(n); });
     // root stays above links but below the rest? append first so it sits behind
     nodesLayer.insertBefore(ROOT.el, nodesLayer.firstChild);
+    NODES.forEach(n => {
+      if (n === ROOT) return;
+      n.w = n.el.offsetWidth || 200;
+      n.h = n.el.offsetHeight || 46;
+    });
     updateRootMeta();
   }
 
@@ -429,8 +642,6 @@
 
     nodesLayer.appendChild(el);
     n.el = el;
-    n.w = el.offsetWidth || 200;
-    n.h = el.offsetHeight || 46;
 
     el.addEventListener('click', (e) => {
       if (state.suppressClick) return;
@@ -608,9 +819,11 @@
 
   function tick(now) {
     let alive = false;
+    const moving = new Set();
 
     NODES.forEach(n => {
       if (n.t0 != null) {
+        moving.add(n.id);
         if (now < n.t0) { alive = true; return; }
         const p = Math.min(1, (now - n.t0) / n.dur);
         const e = easeOut(p);
@@ -626,7 +839,10 @@
           if (n.to === 0) n.el.style.visibility = 'hidden';
         }
       }
-      if (n.link && n.parent) {
+    });
+
+    NODES.forEach(n => {
+      if (n.link && n.parent && (moving.has(n.id) || moving.has(n.parent.id))) {
         updateLink(n);
         n.link.style.opacity = (Math.min(n.o, n.parent.o)).toFixed(3);
       }
@@ -697,6 +913,7 @@
   /* --------------------------- focus --------------------------- */
   function applyFocus(id, opts) {
     opts = opts || {};
+    if (!mapReady) finishMapBoot(true);
     const focus = id ? NODES.get(id) : ROOT;
     if (!focus) return;
 
@@ -849,6 +1066,8 @@
     const mobile = window.innerWidth < 820;
     const show = !state.focusId && (mobile || state.view === 'grid');
     document.body.classList.toggle('is-mobile-home', show);
+    const stage = document.getElementById('stage');
+    if (stage) stage.inert = show;
     updateViewButton();
   }
 
@@ -866,6 +1085,7 @@
     state.view = view === 'map' ? 'map' : 'grid';
     STORE.set('sp5.view', state.view);
     if (state.focusId) applyFocus(null);
+    else if (state.view === 'map' && window.innerWidth >= 820 && !mapReady) finishMapBoot();
     else updateMobileHome();
     updateViewButton();
   }
@@ -1049,13 +1269,24 @@
 
   function makeLessonWriting(lesson, mod) {
     if (!lesson.text) return null;
-    const words = (lesson.text.glossary || []).slice(0, 3).map(g => g[0]);
+    let sourceWords = (lesson.text.glossary || []).slice();
+    if (!sourceWords.length) {
+      lesson.leaves.forEach(lf => {
+        if (sourceWords.length >= 3) return;
+        (lf.data.blocks || []).forEach(b => {
+          if (b.type === 'words') (b.items || []).forEach(w => { if (w && w[0] && sourceWords.length < 3) sourceWords.push(w); });
+        });
+      });
+    }
+    const words = sourceWords.slice(0, 3).map(g => g[0]);
     const key = mod.data.title + '|' + lesson.code;
     const saved = readWritings()[key];
+    const prompt = 'Напиши 3–4 предложения по теме «' + (lesson.focus || lesson.title) + '».' +
+      (words.length ? ' Используй слова: ' + words.join(', ') + '.' : '');
     return {
       type: 'write',
       title: 'Мини-письмо',
-      prompt: 'Напиши 3–4 предложения по теме «' + (lesson.focus || lesson.title) + '». Используй слова: ' + words.join(', ') + '.',
+      prompt: prompt,
       model: (lesson.text.paragraphs || []).slice(0, 2).join(' '),
       draft: saved && saved.text ? saved.text : '',
       writeKey: key,
@@ -1070,6 +1301,7 @@
     const seen = new Set();
     const own = [];
     lesson.leaves.forEach(lf => {
+      if (lf.title === 'Alphabet') return;
       (lf.data.blocks || []).forEach(b => {
         if (b.type === 'words') {
           (b.items || []).forEach(it => {
@@ -1109,9 +1341,9 @@
         }
       });
     });
-    const pool = moduleWords(mod).concat(examples);
-    const optionPool = own.length >= 3 ? pool : (examples.length >= 3 ? examples : pool);
-    const source = own.length >= 3 ? own : (examples.length >= 3 ? examples : pool);
+    if (own.length < 3) return null;
+    const optionPool = own;
+    const source = own;
     const picked = [];
     const used = new Set();
     for (const w of source) {
@@ -1201,7 +1433,6 @@
         '<button class="read-aloud" type="button" data-reading-mode>' + icon('book') + '<span>Режим чтения</span></button>' +
       '</div>' +
       ps +
-      (gloss ? '<div class="glossary">' + gloss + '</div>' : '') +
     '</section>';
   }
 
@@ -1424,7 +1655,10 @@
     const answer = item.dataset.answer || '';
     const hint = item.dataset.hint || '';
     if (!input || !result) return;
-    const ok = normalizeAnswer(input.value) === normalizeAnswer(answer);
+    let accepted = [];
+    try { accepted = JSON.parse(item.dataset.accept || '[]'); } catch (e) { accepted = []; }
+    const given = normalizeAnswer(input.value);
+    const ok = [answer].concat(accepted).some(value => normalizeAnswer(value) === given);
     item.classList.toggle('is-correct', ok);
     item.classList.toggle('is-wrong', !ok);
     result.hidden = false;
@@ -1496,9 +1730,15 @@
 
     state.panelOpen = true;
     state.panelLeafId = id;
+    if (!panel.contains(document.activeElement) && document.activeElement !== document.body) state.panelReturnFocus = document.activeElement;
     renderPanel(leaf, opts);
     panel.classList.add('is-open');
     panel.setAttribute('aria-hidden', 'false');
+    const panelTitle = $('#panelTitle');
+    if (panelTitle) {
+      panelTitle.tabIndex = -1;
+      try { panelTitle.focus({ preventScroll: true }); } catch (error) { panelTitle.focus(); }
+    }
     if (opts.scroll) requestAnimationFrame(() => { panelBody.scrollTop = Math.max(0, Number(opts.scroll) || 0); });
     if (window.innerWidth <= 820) scrim.classList.add('is-visible');
 
@@ -1524,6 +1764,13 @@
     scrim.classList.remove('is-visible');
     NODES.forEach(n => n.el.classList.remove('is-active'));
     updateLessonRail();
+    if (!opts.silent) {
+      const back = state.panelReturnFocus;
+      state.panelReturnFocus = null;
+      if (back && document.contains(back) && typeof back.focus === 'function' && back.getClientRects().length) {
+        try { back.focus({ preventScroll: true }); } catch (error) {}
+      }
+    }
     if (!opts.silent) fitCamera(620);
   }
 
@@ -1590,7 +1837,7 @@
 
       if (b.type === 'phrase') {
         const items = (b.items || []).map(it =>
-          '<div class="phrase" data-say="' + attr(it[0]) + '">' +
+          '<div class="phrase" data-say="' + attr(it[0]) + '" role="button" tabindex="0" aria-label="' + attr('Прослушать: ' + it[0]) + '">' +
             '<button class="phrase-play" type="button" tabindex="-1" aria-label="Прослушать">' + icon('volume') + '</button>' +
             '<div class="phrase-copy"><span class="phrase-en">' + esc(it[0]) + '</span><span class="phrase-ru">' + esc(it[1]) + '</span></div>' +
           '</div>').join('');
@@ -1603,7 +1850,7 @@
         const rules = (b.items || []).map(r => {
           const ex = (r.examples || []).map(e =>
             '<div class="example">' +
-              '<div class="example-en" data-say="' + attr(e[0]) + '">' + icon('volume') + '<span>' + esc(e[0]) + '</span></div>' +
+              '<div class="example-en" data-say="' + attr(e[0]) + '" role="button" tabindex="0" aria-label="' + attr('Прослушать: ' + e[0]) + '">' + icon('volume') + '<span>' + esc(e[0]) + '</span></div>' +
               '<div class="example-ru">' + esc(e[1]) + '</div>' +
             '</div>').join('');
           return '<div class="rule">' +
@@ -1687,7 +1934,7 @@
         const items = (b.items || []).map((it, i) => {
           const sentence = String(it.q || '').replace('______',
             '<input class="gap-input" type="text" inputmode="text" autocomplete="off" spellcheck="false" aria-label="Впиши пропущенное слово">');
-          return '<div class="gap-item" data-answer="' + attr(it.answer) + '" data-hint="' + attr(it.hint || '') + '">' +
+          return '<div class="gap-item" data-answer="' + attr(it.answer) + '" data-accept="' + attr(JSON.stringify(it.accepted || [])) + '" data-hint="' + attr(it.hint || '') + '">' +
             '<div class="gap-q"><span class="num">' + (i + 1) + '.</span>' + sentence + '</div>' +
             '<button class="gap-check" type="button" data-gap-check>Проверить</button>' +
             '<div class="gap-result" hidden></div>' +
@@ -1714,6 +1961,22 @@
         '</section>';
       }
 
+      if (b.type === 'speaking') {
+        return '<section class="block speaking-launch">' +
+          '<div class="speak-launch-icon" aria-hidden="true">🎙️</div>' +
+          '<div class="speak-launch-copy">' +
+            '<span class="speak-launch-kicker">Говорение</span>' +
+            '<h3>' + esc(b.title || 'Задание на говорение') + '</h3>' +
+            '<p>Послушай образец, запиши себя и отправь учителю. Фраз в этой теме: ' + (b.count || 0) + '.</p>' +
+          '</div>' +
+          '<button class="speak-launch-btn" type="button" data-open-speaking="' + attr(b.leafId) + '">Начать запись</button>' +
+        '</section>';
+      }
+
+      if (b.type === 'match' || b.type === 'order') {
+        return window.SP5_GAME_ARENA ? window.SP5_GAME_ARENA.launcherHtml(b) : '';
+      }
+
       if (b.type === 'text') {
         const ps = (b.paragraphs || []).map(p => '<p>' + p + '</p>').join('');
         const gloss = (b.glossary || []).map(g =>
@@ -1731,18 +1994,10 @@
             '<button class="read-aloud" type="button" data-reading-mode>' + icon('book') + '<span>Режим чтения</span></button>' +
           '</div>' +
           ps +
-          (gloss ? '<div class="glossary">' + gloss + '</div>' : '') +
           '</section>';
       }
 
-      if (b.type === 'project') {
-        const ideas = (b.ideas || []).map(i => '<li>' + i + '</li>').join('');
-        return '<div class="project"><span class="project-ico">✍️</span><div>' +
-          '<b>' + esc(b.title || 'Мини-проект') + '</b>' +
-          '<p>' + b.text + '</p>' +
-          (ideas ? '<ul>' + ideas + '</ul>' : '') +
-          '</div></div>';
-      }
+      if (b.type === 'project') return '';
       return '';
     }).join('');
   }
@@ -1821,11 +2076,13 @@
       const leaves = moduleLeaves(m);
       const d = leaves.filter(l => state.progress.has(l.id)).length;
       const p = leaves.length ? Math.round((d / leaves.length) * 100) : 0;
-      const bar = $('.node-progress', m.el);
-      if (bar) bar.style.setProperty('--p', p + '%');
       const mhBar = $('.mh-card[data-mh="' + m.id + '"] .mh-bar');
       if (mhBar) mhBar.style.width = p + '%';
-      m.el.setAttribute('aria-label', m.label + ': ' + m.title + ' — ' + m.ru + ', изучено ' + d + ' из ' + leaves.length);
+      if (m.el) {
+        const bar = $('.node-progress', m.el);
+        if (bar) bar.style.setProperty('--p', p + '%');
+        m.el.setAttribute('aria-label', m.label + ': ' + m.title + ' — ' + m.ru + ', изучено ' + d + ' из ' + leaves.length);
+      }
     });
     state.progressDone = done;
   }
@@ -1949,6 +2206,7 @@
     const rest = shuffle(words.filter(w => !bad.has(String(w[0]).toLowerCase())));
     state.cards = { list: hard.concat(rest), i: 0, known: 0, flipped: false, mod: mod };
     state.cardsOpen = true;
+    if (!document.getElementById('cardsModal').contains(document.activeElement)) state.cardsReturnFocus = document.activeElement;
     const content = $('#cardsContent');
     content.style.setProperty('--mc', mod.color);
     content.style.setProperty('--mc-14', tint(mod.color, .14));
@@ -1981,6 +2239,10 @@
       '</div>' +
       '<div class="cards-bar"><i id="cardsBar"></i></div>';
     fillCard();
+    const flash = $('#flashCard');
+    if (flash) {
+      try { flash.focus({ preventScroll: true }); } catch (error) { flash.focus(); }
+    }
   }
 
   function fillCard() {
@@ -2047,6 +2309,11 @@
     state.cardsOpen = false;
     state.cards = null;
     $('#cardsModal').hidden = true;
+    const back = state.cardsReturnFocus;
+    state.cardsReturnFocus = null;
+    if (back && document.contains(back) && typeof back.focus === 'function' && back.getClientRects().length) {
+      try { back.focus({ preventScroll: true }); } catch (error) {}
+    }
   }
 
   /* =====================================================================
@@ -2312,6 +2579,12 @@
     panel.addEventListener('click', e => {
       if (e.target.closest('[data-close-panel]')) { closePanel(); return; }
 
+      const speakOpen = e.target.closest('[data-open-speaking]');
+      if (speakOpen) {
+        if (window.SP5UI && window.SP5UI.openSpeaking) window.SP5UI.openSpeaking(speakOpen.dataset.openSpeaking);
+        return;
+      }
+
       const lessonTopic = e.target.closest('[data-open-topic]');
       if (lessonTopic) { openLeaf(lessonTopic.dataset.openTopic); return; }
 
@@ -2473,6 +2746,73 @@
         return;
       }
 
+      const matchBtn = e.target.closest('.match-btn');
+      if (matchBtn) {
+        const block = matchBtn.closest('.match-block');
+        if (!block || matchBtn.disabled || block.classList.contains('is-complete')) return;
+        const side = matchBtn.dataset.matchSide;
+        const current = block.querySelector('.match-btn.is-selected[data-match-side="' + side + '"]');
+        if (current === matchBtn) { matchBtn.classList.remove('is-selected'); return; }
+        if (current) current.classList.remove('is-selected');
+        matchBtn.classList.add('is-selected');
+        const en = block.querySelector('.match-btn.is-selected[data-match-side="en"]');
+        const ru = block.querySelector('.match-btn.is-selected[data-match-side="ru"]');
+        const status = block.querySelector('.match-status');
+        if (en && ru) {
+          en.classList.remove('is-selected');
+          ru.classList.remove('is-selected');
+          if (en.dataset.matchPair === ru.dataset.matchPair) {
+            en.classList.add('is-matched');
+            ru.classList.add('is-matched');
+            en.disabled = true;
+            ru.disabled = true;
+            if (block.querySelectorAll('.match-btn:not(.is-matched)').length === 0) {
+              block.classList.add('is-complete');
+              if (status) status.textContent = 'Готово! Все пары собраны.';
+            } else if (status) {
+              status.textContent = 'Верно! Теперь найди следующую пару.';
+            }
+          } else {
+            en.classList.add('is-wrong');
+            ru.classList.add('is-wrong');
+            if (status) status.textContent = 'Не совпало. Попробуй ещё раз.';
+            setTimeout(() => { en.classList.remove('is-wrong'); ru.classList.remove('is-wrong'); }, 600);
+          }
+        } else if (status) {
+          status.textContent = side === 'en' ? 'Теперь выбери перевод справа.' : 'Теперь выбери английское слово слева.';
+        }
+        return;
+      }
+
+      const orderToken = e.target.closest('.order-token');
+      if (orderToken) {
+        const item = orderToken.closest('.order-item');
+        if (!item || item.classList.contains('is-correct')) return;
+        const slot = item.querySelector('[data-order-answer-slot]');
+        const bank = item.querySelector('[data-order-bank]');
+        if (orderToken.closest('[data-order-bank]')) slot.appendChild(orderToken);
+        else bank.appendChild(orderToken);
+        item.classList.remove('is-wrong');
+        const result = item.querySelector('[data-order-result]');
+        if (result) result.textContent = '';
+        return;
+      }
+
+      const orderCheck = e.target.closest('[data-order-check]');
+      if (orderCheck) {
+        const item = orderCheck.closest('.order-item');
+        if (!item || item.classList.contains('is-correct')) return;
+        const slot = item.querySelector('[data-order-answer-slot]');
+        const result = item.querySelector('[data-order-result]');
+        const built = Array.from(slot.querySelectorAll('.order-token')).map(b => b.textContent).join(' ');
+        const ok = normalizeAnswer(built) === normalizeAnswer(item.dataset.orderAnswer || '');
+        item.classList.toggle('is-correct', ok);
+        item.classList.toggle('is-wrong', !ok);
+        if (result) result.textContent = ok ? 'Верно!' : 'Пока не так. Переставь слова и проверь снова.';
+        if (ok) slot.querySelectorAll('.order-token').forEach(b => { b.disabled = true; });
+        return;
+      }
+
       const opt = e.target.closest('.choice-opt');
       if (opt) {
         const item = opt.closest('.choice-item');
@@ -2544,8 +2884,8 @@
         return;
       }
       if (e.key !== 'Enter' && e.key !== ' ') return;
-      const word = e.target.closest('.word');
-      if (word) { e.preventDefault(); speak(word.dataset.say); }
+      const spoken = e.target.closest('.word, .phrase, .example-en');
+      if (spoken) { e.preventDefault(); speak(spoken.dataset.say); }
     });
 
     scrim.addEventListener('click', () => closePanel());
@@ -2717,6 +3057,11 @@
       clearTimeout(rt);
       rt = setTimeout(() => {
         updateSearchPlaceholder();
+        if (!mapReady) {
+          if (window.innerWidth >= 820 && state.view === 'map' && !state.focusId) finishMapBoot();
+          else updateMobileHome();
+          return;
+        }
         NODES.forEach(n => { n.w = n.el.offsetWidth || n.w; n.h = n.el.offsetHeight || n.h; });
         applyFocus(state.focusId, { keepPanel: true });
         if (state.panelOpen) fitCamera(400);
@@ -2731,20 +3076,12 @@
     if (searchInput) searchInput.placeholder = window.innerWidth < 560 ? 'Поиск…' : 'Найти модуль, тему или слово…';
   }
 
-  function boot() {
-    initTheme();
-    updateSearchPlaceholder();
-    initSpeech();
-    applyGrammarPractice();
-    applyExtras();
-    buildTree();
-    applySupplementalPractice();
-    buildLessons();
+  let mapReady = false;
+
+  function finishMapBoot(skipInitialFocus) {
+    if (mapReady) return;
     mountAll();
-    buildDock();
-    buildMobileHome();
-    buildSearchIndex();
-    bindEvents();
+    mapReady = true;
 
     NODES.forEach(n => {
       n.x = 0; n.y = 0; n.s = n.type === 'root' ? .9 : .5; n.o = 0;
@@ -2757,10 +3094,50 @@
 
     updateProgress();
     updateHint();
-    applyFocus(null);
+    if (!skipInitialFocus) applyFocus(null);
     state.booted = true;
+  }
 
+  function boot() {
+    initTheme();
+    updateSearchPlaceholder();
+    initSpeech();
+    applyGrammarPractice();
+    applyExtras();
+    applyWritingBlocks();
+    stripUncheckableTasks();
+    stripRussianNotes();
+    removeEmptyLeaves();
+    applySpeakingTasks();
+    applyStudyTips();
+    applyMiniGames();
+    applyReadingExtra();
+    buildTree();
+    applySupplementalPractice();
+    buildLessons();
     const params = new URLSearchParams(window.location.search);
+    const mapNeedsParam = ['focus', 'leaf', 'lesson', 'cards', 'q', 'theme', 'view'].some(key => params.get(key));
+    if (window.innerWidth < 820 && !mapNeedsParam) {
+      buildDock();
+      buildMobileHome();
+      buildSearchIndex();
+      bindEvents();
+      state.cam.x = window.innerWidth / 2;
+      state.cam.y = window.innerHeight / 2;
+      state.cam.s = .88;
+      applyCam();
+      updateProgress();
+      updateMobileHome();
+      state.booted = true;
+      return;
+    }
+
+    finishMapBoot();
+    buildDock();
+    buildMobileHome();
+    buildSearchIndex();
+    bindEvents();
+
     if (params.get('theme') === 'light' || params.get('theme') === 'dark') applyTheme(params.get('theme'));
     const startView = params.get('view');
     if (startView === 'grid' || startView === 'map') {
@@ -2823,4 +3200,3 @@
   };
   document.dispatchEvent(new CustomEvent('sp5:ready'));
 })();
-
