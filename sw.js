@@ -1,11 +1,12 @@
 /* Spotlight 5 — offline cache */
-const CACHE = 'sp5-v104';
+const CACHE = 'sp5-v135';
 const ASSETS = [
   './',
   'index.html',
-  'css/styles.css',
-  'css/features.css',
+  'css/styles.css?v=117',
+  'css/features.css?v=115',
   'css/game-arena.css',
+  'css/teacher-cabinet.css?v=128',
   'js/data-1.js',
   'js/data-2.js',
   'js/data-3.js',
@@ -26,10 +27,18 @@ const ASSETS = [
   'js/data-grammar-rework.js',
   'js/data-grammar-rework-2.js',
   'js/game-arena.js',
-  'js/app.js',
-  'js/features.js',
+  'js/app.js?v=129',
+  'js/vpr-review.js?v=2',
+  'js/vpr-trainer.js?v=135',
+  'css/vpr-trainer.css?v=135',
+  'js/features.js?v=130',
   'js/supabase-config.js',
-  'js/analytics.js',
+  'js/analytics.js?v=127',
+  'js/student-bootstrap.js?v=113',
+  'js/student.js?v=127',
+  'js/student-admin.js?v=124',
+  'js/class-drills.js?v=126',
+  'js/teacher-stats.js?v=129',
   'manifest.webmanifest',
   'assets/icon-192.png',
   'assets/icon-512.png',
@@ -52,7 +61,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k.startsWith('sp5-v') && k !== CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -68,14 +77,14 @@ self.addEventListener('fetch', event => {
       try {
         return await fetch(req);
       } catch (error) {
-        return (await caches.match('index.html')) || (await caches.match(req)) || Response.error();
+        return (await (await caches.open(CACHE)).match('index.html')) || (await (await caches.open(CACHE)).match(req)) || Response.error();
       }
     })());
     return;
   }
 
   event.respondWith((async () => {
-    const cached = await caches.match(req);
+    const cached = await (await caches.open(CACHE)).match(req);
     if (cached) return cached;
     try {
       const res = await fetch(req);

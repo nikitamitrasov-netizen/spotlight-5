@@ -1,0 +1,615 @@
+{
+  "schemaVersion": 1,
+  "subject": "English",
+  "grade": 5,
+  "pageNumbering": "PDF, с 1",
+  "status": "source_index_not_interactive_bank",
+  "years": {
+    "2024": {
+      "status": "no_separate_grade5_demo_verified",
+      "note": "Письмо о ВПР 2024 отсылает к материалам 2023; отдельный образец английского для 5 класса не подтверждён.",
+      "reference": "https://www.ivege.ru/uploads/files/Deytelnost/VPR/Doki/pismo_rosobrnadzora_ot_04.12.2023_n02_422.pdf"
+    },
+    "2025": {
+      "sourceId": "2025"
+    },
+    "2026": {
+      "sourceId": "2026"
+    }
+  },
+  "categories": [
+    {
+      "id": "listening",
+      "label": "Аудирование",
+      "taskNumber": 1,
+      "maxPoints": 5
+    },
+    {
+      "id": "reading",
+      "label": "Чтение",
+      "taskNumber": 2,
+      "maxPoints": 5
+    },
+    {
+      "id": "grammar_vocabulary",
+      "label": "Грамматика и лексика",
+      "taskNumber": 3,
+      "maxPoints": 5
+    },
+    {
+      "id": "writing",
+      "label": "Письмо",
+      "taskNumber": 4,
+      "maxPoints": 10
+    }
+  ],
+  "sources": {
+    "2025": {
+      "year": 2025,
+      "subject": "English",
+      "grade": 5,
+      "status": "document_reference_only",
+      "demo": {
+        "officialUrl": "https://fioco.ru/Media/Default/Documents/ВПР-2025/VPR_EN-5_DEMO_2025.pdf",
+        "verifiedMirror": "https://co8a.ru/wp-content/uploads/2024/09/VPR_EN-5_DEMO_2025.pdf"
+      },
+      "specification": {
+        "officialUrl": "https://fioco.ru/Media/Default/Documents/ВПР-2025/VPR_EN-5_Opisanie_2025.pdf",
+        "verifiedMirror": "https://100ballnik.com/wp-content/uploads/2024/09/описание-впр-английский-5-класс-2025.pdf"
+      },
+      "audio": {
+        "status": "unverified_audio_collection",
+        "url": "https://disk.yandex.ru/d/fQpLR-s0ULnDVw",
+        "note": "Сторонняя подборка. Соответствие записи образцу не проверено."
+      },
+      "pages": {
+        "audioScript": [
+          5
+        ],
+        "answerKey": [
+          6
+        ],
+        "writingCriteria": [
+          7,
+          8,
+          9
+        ]
+      },
+      "durationMinutes": 45,
+      "maxPoints": 25,
+      "rights": "В PDF указано © Рособрнадзор. Разрешение на полное переиздание не подтверждено."
+    },
+    "2026": {
+      "year": 2026,
+      "subject": "English",
+      "grade": 5,
+      "status": "document_reference_only",
+      "demo": {
+        "officialUrl": "https://fioco.ru/Media/Default/Documents/ВПР_2026/VPR_EN-5_DEMO_2026.pdf",
+        "verifiedMirror": "https://co8a.ru/wp-content/uploads/2025/08/VPR_EN-5_DEMO_2026.pdf"
+      },
+      "specification": {
+        "officialUrl": "https://fioco.ru/Media/Default/Documents/ВПР_2026/VPR_EN-5_Opisanie_2026.pdf",
+        "verifiedMirror": "https://co8a.ru/wp-content/uploads/2025/08/VPR_EN-5_Opisanie_2026.pdf"
+      },
+      "audio": {
+        "status": "unverified_audio_candidate",
+        "url": "https://www.leocdn.ru/uploadsForSiteId/201087/content/7e4723f1-3530-425b-9e70-674c0e85ca03.mp3",
+        "note": "Ссылка размещена рядом с образцом. Содержание аудио не сверено."
+      },
+      "pages": {
+        "audioScript": [
+          5
+        ],
+        "answerKey": [
+          6
+        ],
+        "writingCriteria": [
+          7,
+          8,
+          9
+        ]
+      },
+      "durationMinutes": 45,
+      "maxPoints": 25,
+      "rights": "В PDF указано © Рособрнадзор. Разрешение на полное переиздание не подтверждено."
+    }
+  },
+  "items": [
+    {
+      "id": "vpr5-2025-t1-A",
+      "year": 2025,
+      "category": "listening",
+      "taskNumber": 1,
+      "part": "A",
+      "pdfPages": [
+        2
+      ],
+      "type": "Понимание утверждений на слух",
+      "maxPoints": 1,
+      "sourceId": "2025",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t1"
+    },
+    {
+      "id": "vpr5-2025-t1-B",
+      "year": 2025,
+      "category": "listening",
+      "taskNumber": 1,
+      "part": "B",
+      "pdfPages": [
+        2
+      ],
+      "type": "Понимание утверждений на слух",
+      "maxPoints": 1,
+      "sourceId": "2025",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t1"
+    },
+    {
+      "id": "vpr5-2025-t1-C",
+      "year": 2025,
+      "category": "listening",
+      "taskNumber": 1,
+      "part": "C",
+      "pdfPages": [
+        2
+      ],
+      "type": "Понимание утверждений на слух",
+      "maxPoints": 1,
+      "sourceId": "2025",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t1"
+    },
+    {
+      "id": "vpr5-2025-t1-D",
+      "year": 2025,
+      "category": "listening",
+      "taskNumber": 1,
+      "part": "D",
+      "pdfPages": [
+        2
+      ],
+      "type": "Понимание утверждений на слух",
+      "maxPoints": 1,
+      "sourceId": "2025",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t1"
+    },
+    {
+      "id": "vpr5-2025-t1-E",
+      "year": 2025,
+      "category": "listening",
+      "taskNumber": 1,
+      "part": "E",
+      "pdfPages": [
+        2
+      ],
+      "type": "Понимание утверждений на слух",
+      "maxPoints": 1,
+      "sourceId": "2025",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t1"
+    },
+    {
+      "id": "vpr5-2025-t2-A",
+      "year": 2025,
+      "category": "reading",
+      "taskNumber": 2,
+      "part": "A",
+      "pdfPages": [
+        2,
+        3
+      ],
+      "type": "Выбор ответа по прочитанному тексту",
+      "maxPoints": 1,
+      "sourceId": "2025",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t2"
+    },
+    {
+      "id": "vpr5-2025-t2-B",
+      "year": 2025,
+      "category": "reading",
+      "taskNumber": 2,
+      "part": "B",
+      "pdfPages": [
+        2,
+        3
+      ],
+      "type": "Выбор ответа по прочитанному тексту",
+      "maxPoints": 1,
+      "sourceId": "2025",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t2"
+    },
+    {
+      "id": "vpr5-2025-t2-C",
+      "year": 2025,
+      "category": "reading",
+      "taskNumber": 2,
+      "part": "C",
+      "pdfPages": [
+        2,
+        3
+      ],
+      "type": "Выбор ответа по прочитанному тексту",
+      "maxPoints": 1,
+      "sourceId": "2025",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t2"
+    },
+    {
+      "id": "vpr5-2025-t2-D",
+      "year": 2025,
+      "category": "reading",
+      "taskNumber": 2,
+      "part": "D",
+      "pdfPages": [
+        2,
+        3
+      ],
+      "type": "Выбор ответа по прочитанному тексту",
+      "maxPoints": 1,
+      "sourceId": "2025",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t2"
+    },
+    {
+      "id": "vpr5-2025-t2-E",
+      "year": 2025,
+      "category": "reading",
+      "taskNumber": 2,
+      "part": "E",
+      "pdfPages": [
+        2,
+        3
+      ],
+      "type": "Выбор ответа по прочитанному тексту",
+      "maxPoints": 1,
+      "sourceId": "2025",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t2"
+    },
+    {
+      "id": "vpr5-2025-t3-A",
+      "year": 2025,
+      "category": "grammar_vocabulary",
+      "taskNumber": 3,
+      "part": "A",
+      "pdfPages": [
+        3
+      ],
+      "type": "Грамматические формы в связном тексте",
+      "maxPoints": 1,
+      "sourceId": "2025",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t3"
+    },
+    {
+      "id": "vpr5-2025-t3-B",
+      "year": 2025,
+      "category": "grammar_vocabulary",
+      "taskNumber": 3,
+      "part": "B",
+      "pdfPages": [
+        3
+      ],
+      "type": "Грамматические формы в связном тексте",
+      "maxPoints": 1,
+      "sourceId": "2025",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t3"
+    },
+    {
+      "id": "vpr5-2025-t3-C",
+      "year": 2025,
+      "category": "grammar_vocabulary",
+      "taskNumber": 3,
+      "part": "C",
+      "pdfPages": [
+        3
+      ],
+      "type": "Грамматические формы в связном тексте",
+      "maxPoints": 1,
+      "sourceId": "2025",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t3"
+    },
+    {
+      "id": "vpr5-2025-t3-D",
+      "year": 2025,
+      "category": "grammar_vocabulary",
+      "taskNumber": 3,
+      "part": "D",
+      "pdfPages": [
+        3
+      ],
+      "type": "Грамматические формы в связном тексте",
+      "maxPoints": 1,
+      "sourceId": "2025",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t3"
+    },
+    {
+      "id": "vpr5-2025-t3-E",
+      "year": 2025,
+      "category": "grammar_vocabulary",
+      "taskNumber": 3,
+      "part": "E",
+      "pdfPages": [
+        3
+      ],
+      "type": "Грамматические формы в связном тексте",
+      "maxPoints": 1,
+      "sourceId": "2025",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t3"
+    },
+    {
+      "id": "vpr5-2025-t4",
+      "year": 2025,
+      "category": "writing",
+      "taskNumber": 4,
+      "part": null,
+      "pdfPages": [
+        4
+      ],
+      "type": "Личное электронное письмо",
+      "maxPoints": 10,
+      "sourceId": "2025",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t4"
+    },
+    {
+      "id": "vpr5-2026-t1-A",
+      "year": 2026,
+      "category": "listening",
+      "taskNumber": 1,
+      "part": "A",
+      "pdfPages": [
+        2
+      ],
+      "type": "Понимание утверждений на слух",
+      "maxPoints": 1,
+      "sourceId": "2026",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t1"
+    },
+    {
+      "id": "vpr5-2026-t1-B",
+      "year": 2026,
+      "category": "listening",
+      "taskNumber": 1,
+      "part": "B",
+      "pdfPages": [
+        2
+      ],
+      "type": "Понимание утверждений на слух",
+      "maxPoints": 1,
+      "sourceId": "2026",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t1"
+    },
+    {
+      "id": "vpr5-2026-t1-C",
+      "year": 2026,
+      "category": "listening",
+      "taskNumber": 1,
+      "part": "C",
+      "pdfPages": [
+        2
+      ],
+      "type": "Понимание утверждений на слух",
+      "maxPoints": 1,
+      "sourceId": "2026",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t1"
+    },
+    {
+      "id": "vpr5-2026-t1-D",
+      "year": 2026,
+      "category": "listening",
+      "taskNumber": 1,
+      "part": "D",
+      "pdfPages": [
+        2
+      ],
+      "type": "Понимание утверждений на слух",
+      "maxPoints": 1,
+      "sourceId": "2026",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t1"
+    },
+    {
+      "id": "vpr5-2026-t1-E",
+      "year": 2026,
+      "category": "listening",
+      "taskNumber": 1,
+      "part": "E",
+      "pdfPages": [
+        2
+      ],
+      "type": "Понимание утверждений на слух",
+      "maxPoints": 1,
+      "sourceId": "2026",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t1"
+    },
+    {
+      "id": "vpr5-2026-t2-A",
+      "year": 2026,
+      "category": "reading",
+      "taskNumber": 2,
+      "part": "A",
+      "pdfPages": [
+        2,
+        3
+      ],
+      "type": "Выбор ответа по прочитанному тексту",
+      "maxPoints": 1,
+      "sourceId": "2026",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t2"
+    },
+    {
+      "id": "vpr5-2026-t2-B",
+      "year": 2026,
+      "category": "reading",
+      "taskNumber": 2,
+      "part": "B",
+      "pdfPages": [
+        2,
+        3
+      ],
+      "type": "Выбор ответа по прочитанному тексту",
+      "maxPoints": 1,
+      "sourceId": "2026",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t2"
+    },
+    {
+      "id": "vpr5-2026-t2-C",
+      "year": 2026,
+      "category": "reading",
+      "taskNumber": 2,
+      "part": "C",
+      "pdfPages": [
+        2,
+        3
+      ],
+      "type": "Выбор ответа по прочитанному тексту",
+      "maxPoints": 1,
+      "sourceId": "2026",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t2"
+    },
+    {
+      "id": "vpr5-2026-t2-D",
+      "year": 2026,
+      "category": "reading",
+      "taskNumber": 2,
+      "part": "D",
+      "pdfPages": [
+        2,
+        3
+      ],
+      "type": "Выбор ответа по прочитанному тексту",
+      "maxPoints": 1,
+      "sourceId": "2026",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t2"
+    },
+    {
+      "id": "vpr5-2026-t2-E",
+      "year": 2026,
+      "category": "reading",
+      "taskNumber": 2,
+      "part": "E",
+      "pdfPages": [
+        2,
+        3
+      ],
+      "type": "Выбор ответа по прочитанному тексту",
+      "maxPoints": 1,
+      "sourceId": "2026",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t2"
+    },
+    {
+      "id": "vpr5-2026-t3-A",
+      "year": 2026,
+      "category": "grammar_vocabulary",
+      "taskNumber": 3,
+      "part": "A",
+      "pdfPages": [
+        3
+      ],
+      "type": "Грамматические формы в связном тексте",
+      "maxPoints": 1,
+      "sourceId": "2026",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t3"
+    },
+    {
+      "id": "vpr5-2026-t3-B",
+      "year": 2026,
+      "category": "grammar_vocabulary",
+      "taskNumber": 3,
+      "part": "B",
+      "pdfPages": [
+        3
+      ],
+      "type": "Грамматические формы в связном тексте",
+      "maxPoints": 1,
+      "sourceId": "2026",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t3"
+    },
+    {
+      "id": "vpr5-2026-t3-C",
+      "year": 2026,
+      "category": "grammar_vocabulary",
+      "taskNumber": 3,
+      "part": "C",
+      "pdfPages": [
+        3
+      ],
+      "type": "Грамматические формы в связном тексте",
+      "maxPoints": 1,
+      "sourceId": "2026",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t3"
+    },
+    {
+      "id": "vpr5-2026-t3-D",
+      "year": 2026,
+      "category": "grammar_vocabulary",
+      "taskNumber": 3,
+      "part": "D",
+      "pdfPages": [
+        3
+      ],
+      "type": "Грамматические формы в связном тексте",
+      "maxPoints": 1,
+      "sourceId": "2026",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t3"
+    },
+    {
+      "id": "vpr5-2026-t3-E",
+      "year": 2026,
+      "category": "grammar_vocabulary",
+      "taskNumber": 3,
+      "part": "E",
+      "pdfPages": [
+        3
+      ],
+      "type": "Грамматические формы в связном тексте",
+      "maxPoints": 1,
+      "sourceId": "2026",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t3"
+    },
+    {
+      "id": "vpr5-2026-t4",
+      "year": 2026,
+      "category": "writing",
+      "taskNumber": 4,
+      "part": null,
+      "pdfPages": [
+        4
+      ],
+      "type": "Личное электронное письмо",
+      "maxPoints": 10,
+      "sourceId": "2026",
+      "contentStatus": "reference_only",
+      "duplicateCheckGroup": "vpr5-t4"
+    }
+  ],
+  "notes": [
+    "Тексты и ответы не скопированы. Каждая запись указывает на соответствующую часть PDF.",
+    "Образцы 2025 и 2026 существенно совпадают. Перед импортом нужна проверка повторов по каждому заданию.",
+    "Варианты сторонних сборников не считаются официальными демоверсиями."
+  ]
+}

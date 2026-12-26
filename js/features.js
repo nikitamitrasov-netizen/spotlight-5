@@ -27,12 +27,12 @@
 
   function readJSON(key, fallback) {
     try {
-      const raw = localStorage.getItem(key);
+      const raw = localStorage.getItem(window.SP5_STUDENT ? SP5_STUDENT.localKey(key) : key);
       return raw ? JSON.parse(raw) : fallback;
     } catch (e) { return fallback; }
   }
   function writeJSON(key, value) {
-    try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {}
+    try { localStorage.setItem(window.SP5_STUDENT ? SP5_STUDENT.localKey(key) : key, JSON.stringify(value)); } catch (e) {}
   }
   function tests() {
     const list = readJSON('sp5.tests', []);
@@ -693,7 +693,36 @@
     openModal(libraryModal);
   }
 
+  let librarySearchTimer = null;
+
+  function updateLibraryResults(body) {
+    const isPhrases = libraryMode === 'phrases';
+    const source = isPhrases ? libraryPhrasesCache : libraryWordsCache;
+    const q = libraryQuery.trim().toLowerCase();
+    const filtered = source.filter(x => {
+      const matchesText = !q || x.en.toLowerCase().includes(q) || x.ru.toLowerCase().includes(q);
+      return matchesText && (libraryModule === 'all' || x.moduleId === libraryModule);
+    });
+    const groups = new Map();
+    filtered.forEach(x => {
+      if (!groups.has(x.module)) groups.set(x.module, []);
+      groups.get(x.module).push(x);
+    });
+    const summary = $('.library-summary', body);
+    const list = $('.library-list', body);
+    if (!summary || !list) return;
+    summary.textContent = filtered.length + ' ' + (isPhrases ? 'фраз' : 'слов');
+    list.innerHTML = Array.from(groups.entries()).map(([group, items]) =>
+      '<section class="library-group"><h3>' + esc(group) + '<span>' + items.length + '</span></h3>' +
+      items.map(x => '<button class="library-item" type="button" data-lib-say="' + esc(x.en) + '">' +
+        '<span class="library-word"><b>' + esc(x.en) + '</b>' + (x.leaf ? '<em>' + esc(x.leaf) + '</em>' : '') + '</span>' +
+        '<span class="library-ru">' + esc(x.ru) + '</span><span class="library-say">' + icon('volume') + '</span></button>').join('') +
+      '</section>').join('') || '<div class="teacher-empty"><b>Ничего не найдено</b><span>Попробуйте другой запрос или модуль.</span></div>';
+  }
+
   function renderLibrary() {
+    clearTimeout(librarySearchTimer);
+    librarySearchTimer = null;
     buildLibrary();
     const body = $('#libraryBody', libraryModal);
     if (!body) return;
@@ -703,18 +732,6 @@
     source.forEach(x => { if (!modules.includes(x.moduleId)) modules.push(x.moduleId); });
     const moduleLabels = new Map();
     (SP5.MODULES || []).forEach(m => moduleLabels.set(m.id, m.label + ' · ' + m.title));
-    const filtered = source.filter(x => {
-      const q = libraryQuery.trim().toLowerCase();
-      const matchesText = !q || x.en.toLowerCase().includes(q) || x.ru.toLowerCase().includes(q);
-      const matchesModule = libraryModule === 'all' || x.moduleId === libraryModule;
-      return matchesText && matchesModule;
-    });
-    const groups = new Map();
-    filtered.forEach(x => {
-      if (!groups.has(x.module)) groups.set(x.module, []);
-      groups.get(x.module).push(x);
-    });
-
     body.innerHTML =
       '<div class="library-tabs">' +
         '<button class="library-tab ' + (!isPhrases ? 'is-active' : '') + '" type="button" data-library-mode="words">Словарь <b>' + libraryWordsCache.length + '</b></button>' +
@@ -724,16 +741,8 @@
         '<div class="library-filters"><button class="library-filter ' + (libraryModule === 'all' ? 'is-active' : '') + '" type="button" data-library-module="all">Все</button>' +
         modules.map(id => '<button class="library-filter ' + (libraryModule === id ? 'is-active' : '') + '" type="button" data-library-module="' + esc(id) + '">' + esc(moduleLabels.get(id) || id) + '</button>').join('') +
         '</div></div>' +
-      '<div class="library-summary">' + filtered.length + ' ' + (isPhrases ? 'фраз' : 'слов') + '</div>' +
-      '<div class="library-list">' +
-      (Array.from(groups.entries()).map(([group, items]) =>
-        '<section class="library-group"><h3>' + esc(group) + '<span>' + items.length + '</span></h3>' +
-        items.map(x => '<button class="library-item" type="button" data-lib-say="' + esc(x.en) + '">' +
-          '<span class="library-word"><b>' + esc(x.en) + '</b>' + (x.leaf ? '<em>' + esc(x.leaf) + '</em>' : '') + '</span>' +
-          '<span class="library-ru">' + esc(x.ru) + '</span><span class="library-say">' + icon('volume') + '</span></button>').join('') +
-        '</section>').join('') || '<div class="teacher-empty"><b>Ничего не найдено</b><span>Попробуйте другой запрос или модуль.</span></div>') +
-      '</div>';
-
+      '<div class="library-summary" aria-live="polite"></div><div class="library-list"></div>';
+    updateLibraryResults(body);
     $$('[data-library-mode]', body).forEach(b => b.addEventListener('click', () => {
       libraryMode = b.dataset.libraryMode;
       libraryQuery = '';
@@ -741,24 +750,29 @@
       renderLibrary();
     }));
     const search = $('#librarySearch', body);
-    search.addEventListener('input', () => { libraryQuery = search.value; renderLibrary(); setTimeout(() => { const i = $('#librarySearch', body); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 0); });
+    const scheduleSearch = () => {
+      libraryQuery = search.value;
+      clearTimeout(librarySearchTimer);
+      librarySearchTimer = setTimeout(() => {
+        librarySearchTimer = null;
+        if (!libraryModal.hidden && body.contains(search)) updateLibraryResults(body);
+      }, 120);
+    };
+    search.addEventListener('input', e => { if (!e.isComposing) scheduleSearch(); });
+    search.addEventListener('compositionend', scheduleSearch);
     $$('[data-library-module]', body).forEach(b => b.addEventListener('click', () => {
       libraryModule = b.dataset.libraryModule;
       renderLibrary();
     }));
-    $$('[data-lib-say]', body).forEach(item => item.addEventListener('click', () => SP5.speak(item.dataset.libSay)));
   }
+
+  $('#libraryBody', libraryModal).addEventListener('click', e => {
+    const item = e.target.closest('[data-lib-say]');
+    if (item) SP5.speak(item.dataset.libSay);
+  });
 
   $$('[data-open-library]').forEach(btn => btn.addEventListener('click', () => openLibrary(btn.dataset.openLibrary)));
   renderLibraryEntry();
-
-  const profileModal = makeModal('profileModal',
-    '<div class="modal-box sp5-box profile-box" role="dialog" aria-modal="true" aria-labelledby="profileTitle">' +
-      '<div class="sp5-head"><div><p class="eyebrow">Профиль ученика</p><h2 id="profileTitle">Мой профиль</h2>' +
-      '<p>Класс и имя нужны, чтобы результаты попадали в отчёт учителю.</p></div>' +
-      '<button class="icon-btn" type="button" data-close-modal aria-label="Закрыть">' + icon('x') + '</button></div>' +
-      '<div class="sp5-body" id="profileBody"></div></div>'
-  );
 
   function profileStats() {
     const progress = readJSON('sp5.progress', []);
@@ -768,64 +782,9 @@
     return { progress: progress.length, tests: tests.length, avg, mistakes: mistakes.length };
   }
 
-  function renderProfile() {
-    const body = $('#profileBody', profileModal);
-    if (!body) return;
-    const analytics = window.SP5_ANALYTICS;
-    const code = analytics && analytics.getClassCode ? (analytics.getClassCode() || '') : '';
-    const name = (analytics && analytics.getStudentName ? analytics.getStudentName() : '') || readJSON('sp5.student', '') || '';
-    const st = profileStats();
-    body.innerHTML =
-      '<div class="profile-grid">' +
-        '<label class="teacher-field">Код класса<input id="profileClass" maxlength="24" placeholder="6G-2026" value="' + esc(code) + '" autocomplete="off"></label>' +
-        '<label class="teacher-field">Имя или никнейм<input id="profileName" maxlength="60" placeholder="Например, Аня" value="' + esc(name) + '" autocomplete="off"></label>' +
-      '</div>' +
-      '<div class="profile-save-row"><button class="sp5-btn primary" type="button" id="profileSave">Сохранить</button>' +
-        '<button class="sp5-btn danger" type="button" id="profileLogout">Выйти из профиля</button>' +
-        '<span class="profile-status" id="profileStatus">' + (code ? 'Класс подключён: <b>' + esc(code) + '</b>' : 'Класс пока не подключён') + '</span></div>' +
-      '<div class="profile-stats">' +
-        '<div><b>' + st.progress + '</b><span>тем изучено</span></div>' +
-        '<div><b>' + st.tests + '</b><span>тестов</span></div>' +
-        '<div><b>' + (st.avg == null ? '—' : st.avg + '%') + '</b><span>средний балл</span></div>' +
-        '<div><b>' + st.mistakes + '</b><span>слов в ошибках</span></div>' +
-      '</div>' +
-      '<div class="profile-links">' +
-        '<button class="sp5-btn" type="button" data-profile-dash>Мой прогресс</button>' +
-        '<button class="sp5-btn" type="button" data-profile-flash>Карточки слов</button>' +
-        '<button class="sp5-btn" type="button" data-profile-mistakes>Тетрадь ошибок</button>' +
-      '</div>' +
-      '<p class="profile-note">Имя видит только учитель. Код класса — общий для класса, его можно изменить. ' +
-      'Без класса локальный прогресс сохраняется, но не отправляется учителю.</p>';
-    $('#profileSave', body).addEventListener('click', () => {
-      const nextCode = $('#profileClass', body).value.trim().toUpperCase();
-      const nextName = $('#profileName', body).value.trim();
-      if (analytics) {
-        if (analytics.setStudentName) analytics.setStudentName(nextName);
-        if (analytics.setClassCode) analytics.setClassCode(nextCode);
-      }
-      writeJSON('sp5.student', nextName);
-      SP5.toast('Профиль сохранён');
-      renderProfile();
-    });
-    $('#profileLogout', body).addEventListener('click', () => {
-      if (!window.confirm('Выйти из профиля? Класс и имя будут отключены, прогресс в браузере останется.')) return;
-      if (analytics && analytics.clearStudentProfile) analytics.clearStudentProfile();
-      else {
-        writeJSON('sp5.classCode', '');
-        writeJSON('sp5.analytics.name', '');
-        writeJSON('sp5.student', '');
-      }
-      closeModal(profileModal);
-      SP5.toast('Вы вышли из профиля');
-    });
-    $('[data-profile-dash]', body).addEventListener('click', () => { closeModal(profileModal); openDashboard(); });
-    $('[data-profile-flash]', body).addEventListener('click', () => { closeModal(profileModal); openFlashcards(); });
-    $('[data-profile-mistakes]', body).addEventListener('click', () => { closeModal(profileModal); openMistakeBook(); });
-  }
-
+  // Keep old profile links working, with a single account dialog.
   function openProfile() {
-    renderProfile();
-    openModal(profileModal);
+    document.dispatchEvent(new Event('sp5:open-student-account'));
   }
 
   $$('[data-open-profile]').forEach(btn => btn.addEventListener('click', openProfile));
@@ -844,7 +803,7 @@
       icon('target') + 'Итоговый тест за 5 класс · 50 вопросов</button>' +
       '<label class="exam-toggle"><input type="checkbox" id="pickExam"><span><b>Режим экзамена</b><em>Без показа правильного ответа до конца теста</em></span></label>' +
       '<div class="read-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">' +
-      SP5.MODULES.map(mod => '<button class="read-card" type="button" data-pick-test="' + mod.id + '" style="--mc:' + mod.color + ';min-height:96px">' +
+      SP5.MODULES.filter(mod => mod.kind !== 'vpr').map(mod => '<button class="read-card" type="button" data-pick-test="' + mod.id + '" style="--mc:' + mod.color + ';min-height:96px">' +
         '<span class="rc-mod">' + esc(mod.label) + '</span><h3>' + esc(mod.title) + '</h3>' +
         '<span class="rc-meta"><span>' + SP5.moduleLeaves(mod).length + ' тем</span><span class="rc-go">Тест ' + icon('arrow-right') + '</span></span>' +
       '</button>').join('') + '</div>';
@@ -1098,7 +1057,7 @@
   }
 
   function buildFinalTest() {
-    const modules = SP5.MODULES.filter(m => m.kind !== 'start' && m.kind !== 'exam');
+    const modules = SP5.MODULES.filter(m => m.kind !== 'start' && m.kind !== 'exam' && m.kind !== 'vpr');
     const banks = modules.map(ownTestItems);
     if (banks.length === modules.length && banks.every(list => list.length)) {
       const all = banks.flat();
@@ -1143,11 +1102,13 @@
       return;
     }
     const exam = SP5.MODULES.find(m => m.kind === 'exam') || SP5.MODULES[SP5.MODULES.length - 1];
+    if (restoreTestSession(exam, true)) return;
     const qs = buildFinalTest();
     if (!qs.length) { SP5.toast('Итоговый тест пока не собран'); return; }
     state.test = {
-      mod: exam, qs: qs, i: 0, score: 0, answered: false, wrong: 0, cats: {}, final: true, exam: true, answers: []
+      mod: exam, qs: qs, i: 0, score: 0, answered: false, wrong: 0, cats: {}, final: true, exam: true, answers: [], owner: answerOwner()
     };
+    saveTestSession('active');
     track('test_start', { module: 'Exam prep', task_type: 'test', meta: { final: true, total: qs.length, exam: true } });
     closeAllSp5();
     renderTest();
@@ -1160,6 +1121,63 @@
     '</div>'
   );
 
+  function answerOwner() {
+    if (window.SP5_STUDENT && SP5_STUDENT.id) return 'auth:' + SP5_STUDENT.id;
+    return encodeURIComponent(String(readJSON('sp5.classCode', '') || '')) + ':' +
+      encodeURIComponent(String(readJSON('sp5.studentCode', '') || ''));
+  }
+  function testSessionKey(mod, final, owner) { return 'sp5.test.session.v1:' + (owner == null ? answerOwner() : owner) + ':' + (final ? 'final' : mod.id); }
+
+  function saveTestSession(status) {
+    const s = state.test;
+    if (!s || !s.mod) return;
+    const data = { version: 1, status: status, qs: s.qs, i: s.i, score: s.score,
+      answered: s.answered, wrong: s.wrong, cats: s.cats, final: !!s.final,
+      exam: !!s.exam, answers: s.answers };
+    try { localStorage.setItem(testSessionKey(s.mod, s.final, s.owner), JSON.stringify(data)); if (window.SP5_STUDENT && SP5_STUDENT.id) SP5_STUDENT.saved("test:" + (s.final ? "final" : s.mod.id), data); }
+    catch (error) { SP5.toast('Не удалось сохранить тест на этом устройстве'); }
+  }
+
+  function clearTestSession(mod, final, owner) {
+    try { localStorage.removeItem(testSessionKey(mod, final, owner)); if (window.SP5_STUDENT && SP5_STUDENT.id && owner === answerOwner()) SP5_STUDENT.saved("test:" + (final ? "final" : mod.id), {deleted: true}); } catch (error) {}
+  }
+
+  function restoreTestSession(mod, final) {
+    const data = readJSON(testSessionKey(mod, final), null);
+    if (!data || data.version !== 1 || !Array.isArray(data.qs) || !data.qs.length ||
+        !Array.isArray(data.answers) || !Number.isInteger(data.i) || data.i < 0 || data.i >= data.qs.length ||
+        !data.qs.every(q => q && Array.isArray(q.options) && Number.isInteger(q.correct)) ||
+        (data.status !== 'active' && data.status !== 'complete')) return false;
+    state.test = { mod: mod, qs: data.qs, i: data.i, score: data.score || 0, answered: !!data.answered,
+      wrong: data.wrong || 0, cats: data.cats || {}, final: !!final, exam: !!data.exam, answers: data.answers, owner: answerOwner() };
+    closeAllSp5();
+    if (data.status === 'complete') renderSavedTestReview(); else renderTest();
+    openModal(testModal);
+    return true;
+  }
+
+  function renderSavedTestReview(active) {
+    const s = state.test, body = $('#testBody');
+    const rows = s.answers.map((answer, i) => {
+      const q = answer.q || {}, options = q.options || [];
+      const chosen = options[answer.chosen] == null ? '—' : options[answer.chosen];
+      const right = options[q.correct] == null ? '—' : options[q.correct];
+      return '<div class="test-explain"><b>' + (i + 1) + '. ' + (answer.ok ? 'Верно' : 'Неверно') + '</b><div>' + (q.q || '') + '</div>' +
+        '<div>Твой ответ: ' + esc(chosen) + '</div>' + (!answer.ok ? '<div>Правильный ответ: ' + esc(right) + '</div>' : '') + '</div>';
+    }).join('');
+    body.innerHTML = '<div class="sp5-head"><div><p class="eyebrow">Сохранённые ответы</p><h2 id="testTitle">' + esc(s.final ? 'Итоговый тест за 5 класс' : s.mod.title) + '</h2>' +
+      '<p>Правильно ' + s.score + ' из ' + s.qs.length + '</p></div><button class="icon-btn" type="button" data-close-modal aria-label="Закрыть">' + icon('x') + '</button></div>' +
+      '<div class="sp5-body">' + rows + '<div class="sp5-actions">' +
+      (active ? '<button class="sp5-btn primary" type="button" data-saved-continue>Продолжить тест</button>' : '<button class="sp5-btn primary" type="button" data-saved-restart>Пройти ещё раз</button>') + '</div></div>';
+    const resume = $('[data-saved-continue]', body);
+    if (resume) { resume.addEventListener('click', renderTest); return; }
+    $('[data-saved-restart]', body).addEventListener('click', () => {
+      clearTestSession(s.mod, s.final, s.owner);
+      closeModal(testModal);
+      if (s.final) openFinalTest(); else openTest(s.mod.id, s.exam);
+    });
+  }
+
   function openTest(modId, exam) {
     if (!window.SPOTLIGHT_MODULE_TESTS) {
       SP5.toast('Загружаю тест…');
@@ -1168,9 +1186,11 @@
     }
     const mod = SP5.NODES.get(modId);
     if (!mod) return;
+    if (restoreTestSession(mod, false)) return;
     const qs = buildTest(mod);
     if (!qs.length) { SP5.toast('Для этого модуля пока нет вопросов'); return; }
-    state.test = { mod: mod, qs: qs, i: 0, score: 0, answered: false, wrong: 0, cats: {}, final: false, exam: !!exam, answers: [] };
+    state.test = { mod: mod, qs: qs, i: 0, score: 0, answered: false, wrong: 0, cats: {}, final: false, exam: !!exam, answers: [], owner: answerOwner() };
+    saveTestSession('active');
     track('test_start', { module: mod.title, task_type: 'test', meta: { final: false, total: qs.length, exam: !!exam } });
     closeAllSp5();
     renderTest();
@@ -1198,6 +1218,7 @@
           q.options.map((o, i) => '<button class="test-opt" type="button" data-opt="' + i + '">' + esc(o) + '</button>').join('') +
         '</div>' +
         '<div id="testExplain"></div>' +
+        (!s.exam && s.answers.length ? '<button class="sp5-btn" type="button" data-test-review>Посмотреть ответы</button>' : '') +
         '<div class="test-foot"><span class="test-count">' + (s.i + 1) + ' / ' + s.qs.length + '</span>' +
         '<button class="sp5-btn primary" type="button" data-next-q disabled>Далее ' + icon('arrow-right') + '</button></div>' +
       '</div>';
@@ -1208,15 +1229,38 @@
     });
     const next = $('[data-next-q]', body);
     next.addEventListener('click', nextTest);
+    const review = $('[data-test-review]', body);
+    if (review) review.addEventListener('click', () => renderSavedTestReview(true));
+    if (s.answered && s.answers.length) showTestAnswer(s, s.answers[s.answers.length - 1].chosen, false);
+  }
+
+  function showTestAnswer(s, chosen, focusNext) {
+    const q = s.qs[s.i], opts = $$('#testOptions [data-opt]');
+    opts.forEach(b => { b.disabled = true; });
+    const ok = chosen === q.correct, ex = $('#testExplain');
+    if (s.exam) {
+      if (opts[chosen]) opts[chosen].classList.add('is-picked');
+      ex.innerHTML = '<div class="test-explain"><b>Ответ принят.</b> Правильный ответ покажем в конце теста.</div>';
+    } else {
+      if (opts[q.correct]) opts[q.correct].classList.add('is-correct');
+      if (!ok && opts[chosen]) opts[chosen].classList.add('is-wrong');
+      ex.innerHTML = '<div class="test-explain"><b>' + (ok ? 'Верно!' : 'Пока неверно.') + '</b> ' +
+        (q.explain || ('Правильный ответ: ' + esc(q.options[q.correct]))) + '</div>';
+    }
+    const next = $('[data-next-q]');
+    if (next) { next.disabled = false; if (focusNext) next.focus(); }
   }
 
   function answerTest(chosen) {
     const s = state.test;
     if (!s || s.answered) return;
+    if (s.owner !== answerOwner()) {
+      closeModal(testModal);
+      SP5.toast('Класс или ученик изменился. Открой тест заново.');
+      return;
+    }
     const q = s.qs[s.i];
     s.answered = true;
-    const opts = $$('#testOptions [data-opt]');
-    opts.forEach(b => { b.disabled = true; });
     const ok = chosen === q.correct;
     const cat = q.cat || 'other';
     track('test_answer', {
@@ -1241,26 +1285,22 @@
       s.score++;
       s.cats[cat].ok++;
     }
-    const ex = $('#testExplain');
-    if (s.exam) {
-      if (opts[chosen]) opts[chosen].classList.add('is-picked');
-      ex.innerHTML = '<div class="test-explain"><b>Ответ принят.</b> Правильный ответ покажем в конце теста.</div>';
-    } else {
-      if (opts[q.correct]) opts[q.correct].classList.add('is-correct');
-      if (!ok && opts[chosen]) opts[chosen].classList.add('is-wrong');
-      ex.innerHTML = '<div class="test-explain"><b>' + (ok ? 'Верно!' : 'Пока неверно.') + '</b> ' +
-        (q.explain || ('Правильный ответ: ' + esc(q.options[q.correct]))) + '</div>';
-    }
-    const next = $('[data-next-q]');
-    if (next) { next.disabled = false; next.focus(); }
+    saveTestSession('active');
+    showTestAnswer(s, chosen, true);
   }
 
   function nextTest() {
     const s = state.test;
     if (!s || !s.answered) return;
+    if (s.owner !== answerOwner()) {
+      closeModal(testModal);
+      SP5.toast('Класс или ученик изменился. Открой тест заново.');
+      return;
+    }
     if (s.i >= s.qs.length - 1) { finishTest(); return; }
     s.i++;
     s.answered = false;
+    saveTestSession('active');
     renderTest();
   }
 
@@ -1268,6 +1308,7 @@
     const s = state.test;
     if (!s) return;
     const list = tests();
+    saveTestSession('complete');
     const testName = s.final ? 'Итоговый тест за 5 класс' : s.mod.title;
     list.push({
       module: s.final ? 'Exam prep' : s.mod.title,
@@ -1308,14 +1349,17 @@
         (breakdown ? '<div class="test-breakdown">' + breakdown + '</div>' : '') +
         '<div class="sp5-actions">' +
           '<button class="sp5-btn primary" type="button" data-restart-test>Пройти ещё раз</button>' +
+          '<button class="sp5-btn" type="button" data-review-test>Посмотреть ответы</button>' +
           '<button class="sp5-btn" type="button" data-open-dash>Открыть результаты</button>' +
           '<button class="sp5-btn" type="button" data-close-modal>Закрыть</button>' +
         '</div>' +
       '</div></div>';
     body.querySelector('[data-restart-test]').addEventListener('click', () => {
+      clearTestSession(s.mod, s.final, s.owner);
       closeModal(testModal);
-      openTest(s.mod.id);
+      if (s.final) openFinalTest(); else openTest(s.mod.id, s.exam);
     });
+    body.querySelector('[data-review-test]').addEventListener('click', () => renderSavedTestReview());
     body.querySelector('[data-open-dash]').addEventListener('click', () => {
       closeModal(testModal);
       openDashboard();
@@ -1596,60 +1640,22 @@
   async function sendSpeaking() {
     const s = speakState;
     if (!s || !s.blob || s.phase === 'sending' || s.phase === 'sent') return;
-    const analytics = window.SP5_ANALYTICS;
-    if (!analytics || typeof analytics.submitWriting !== 'function' || analytics.enabled === false) {
-      s.phase = 'error';
-      s.message = 'Отправка недоступна: кабинет учителя не подключён. Запись осталась в браузере.';
-      syncSpeakingUi();
-      return;
+    if (!window.SP5_STUDENT || !SP5_STUDENT.id || !SP5_STUDENT.submitAudio) {
+      s.phase = 'error'; s.message = 'Войдите в аккаунт ученика, чтобы отправить запись.';
+      syncSpeakingUi(); return;
     }
-    const classCode = analytics.getClassCode ? String(analytics.getClassCode() || '').trim() : '';
-    if (!classCode) {
-      s.phase = 'error';
-      s.message = 'Чтобы отправить запись, укажите код класса в профиле. Без кода класса учитель её не увидит.';
-      syncSpeakingUi();
-      if (SP5.toast) SP5.toast('Сначала укажите код класса в профиле');
-      return;
-    }
-    const blob = s.blob;
-    s.phase = 'sending';
-    s.message = 'Отправляю запись…';
-    syncSpeakingUi();
+    const blob = s.blob, phrase = s.items[s.i].en;
+    s.phase = 'sending'; s.message = 'Отправляю запись…'; syncSpeakingUi();
     try {
-      const dataUrl = await blobToDataUrl(blob);
-      if (speakState !== s || s.blob !== blob) return;
-      if (!/^data:audio\//i.test(dataUrl)) throw new Error('не удалось подготовить аудио');
-      const chunks = splitDataUrl(dataUrl, SPEAK_CHUNK);
-      if (!chunks.length) throw new Error('запись пустая');
-      let id = s.uploadId;
-      if (!id) { id = speakId(); s.uploadId = id; }
-      const module = speakModule(id, s.items[s.i].en);
-      // После начала отправки доводим все фрагменты до конца, даже если ученик закроет окно.
-      for (let i = 0; i < chunks.length; i++) {
-        if (speakState === s && s.blob === blob) {
-          s.message = 'Отправляю запись… Фрагмент ' + (i + 1) + ' из ' + chunks.length;
-          syncSpeakingUi();
-        }
-        await analytics.submitWriting({
-          module: module,
-          lesson: speakLesson(i + 1, chunks.length),
-          text: chunks[i]
-        });
-      }
+      await SP5_STUDENT.submitAudio(blob, phrase);
       if (speakState === s && s.blob === blob) {
-        s.phase = 'sent';
-        s.message = 'Запись отправлена учителю. Она появится в кабинете на вкладке «Голос».';
+        s.phase = 'sent'; s.message = 'Запись отправлена учителю. Она появится в кабинете на вкладке «Голос».';
         syncSpeakingUi();
       }
-      if (SP5.toast) SP5.toast('Запись отправлена учителю');
     } catch (err) {
-      const why = err && err.message ? String(err.message) : 'проверьте подключение к интернету';
       if (speakState === s && s.blob === blob) {
-        s.phase = 'error';
-        s.message = 'Не удалось отправить запись: ' + why + '. Попробуйте ещё раз.';
+        s.phase = 'error'; s.message = 'Не удалось отправить запись. Проверьте интернет и повторите попытку.';
         syncSpeakingUi();
-      } else if (SP5.toast) {
-        SP5.toast('Не удалось отправить запись: ' + why);
       }
     }
   }
@@ -1735,7 +1741,25 @@
 
   function resetProgress() {
     if (!confirm('Сбросить весь прогресс, тесты и ошибки? Это действие нельзя отменить.')) return;
-    ['sp5.progress', 'sp5.tests', 'sp5.mistakes'].forEach(k => localStorage.removeItem(k));
+    ['sp5.progress', 'sp5.tests', 'sp5.mistakes'].forEach(k => localStorage.removeItem(window.SP5_STUDENT ? SP5_STUDENT.localKey(k) : k));
+    if (window.SP5_STUDENT && SP5_STUDENT.id) SP5_STUDENT.saved('state:progress', []);
+    const owner = answerOwner();
+    const prefixes = ['sp5.practice.v1:' + owner + ':', 'sp5.test.session.v1:' + owner + ':'];
+    const answerKeys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key && prefixes.some(prefix => key.startsWith(prefix))) answerKeys.push(key);
+    }
+    answerKeys.forEach(key => {
+      if (window.SP5_STUDENT && SP5_STUDENT.id) {
+        const practicePrefix = 'sp5.practice.v1:' + owner + ':';
+        const testPrefix = 'sp5.test.session.v1:' + owner + ':';
+        if (key.startsWith(practicePrefix)) SP5_STUDENT.saved('practice:' + key.slice(practicePrefix.length), { deleted: true });
+        else if (key.startsWith(testPrefix)) SP5_STUDENT.saved('test:' + key.slice(testPrefix.length), { deleted: true });
+      }
+      localStorage.removeItem(key);
+    });
+    state.test = null;
     SP5.state.progress.clear();
     SP5.updateProgress();
     renderDashboard();
@@ -2681,6 +2705,9 @@
     openFinalTest: openFinalTest,
     openLibrary: openLibrary,
     openProfile: openProfile,
+    profileStats: profileStats,
+    openFlashcards: openFlashcards,
+    openMistakeBook: openMistakeBook,
     openSpeaking: openSpeaking,
     openWelcome: () => { writeJSON('sp5.welcome', false); openModal(welcomeModal); }
   };

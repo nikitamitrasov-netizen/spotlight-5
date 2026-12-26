@@ -13,17 +13,17 @@
   const attr = esc;
   const icon = (name) => '<svg class="icon" aria-hidden="true"><use href="#i-' + name + '"/></svg>';
   const FORCE_STILL = /[?&]still=1/.test(window.location.search);
-  const prefersReduced = () => FORCE_STILL || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const prefersReduced = () => FORCE_STILL || document.documentElement.dataset.economy === '1' || (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const easeOut = (t) => 1 - Math.pow(1 - t, 3);
   const easeInOut = (t) => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 
   const STORE = {
     get(key, fallback) {
-      try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; }
+      try { const v = localStorage.getItem(window.SP5_STUDENT ? SP5_STUDENT.localKey(key) : key); return v ? JSON.parse(v) : fallback; }
       catch (e) { return fallback; }
     },
     set(key, value) {
-      try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* noop */ }
+      try { localStorage.setItem(window.SP5_STUDENT ? SP5_STUDENT.localKey(key) : key, JSON.stringify(value)); if (window.SP5_STUDENT && key === "sp5.progress") SP5_STUDENT.saved("state:progress", value); } catch (e) { /* noop */ }
     }
   };
 
@@ -53,6 +53,7 @@
   let MODULES = [];
   let TOTAL_LEAVES = 0;
   let raf = null;
+  const activeNodes = new Set();
   let toastTimer = null;
 
   const stage = $('#stage');
@@ -536,6 +537,18 @@
       });
       mod.count = mod.children.reduce((s, b) => s + b.children.length, 0);
     });
+    const exam = addNode({
+      id: 'vpr', type: 'module', title: 'ВПР', mapTitle: 'ВПР',
+      ru: 'Подготовка по английскому', icon: icon('grid'),
+      color: '#e1a65c', data: { title: 'ВПР' }, parent: ROOT, badge: 'ВПР',
+      kind: 'vpr', label: 'Тренажёр', count: 4
+    });
+    ROOT.children.push(exam);
+    MODULES.push(exam);
+  }
+
+  function openVpr() {
+    document.dispatchEvent(new CustomEvent('sp5:vpr-open'));
   }
 
   function countWords(leaf) {
@@ -549,11 +562,13 @@
 
   /* --------------------------- mount DOM --------------------------- */
   function mountAll() {
-    mountRoot(ROOT);
-    NODES.forEach(n => { if (n !== ROOT) mountNode(n); });
-    NODES.forEach(n => { if (n.parent) mountLink(n); });
-    // root stays above links but below the rest? append first so it sits behind
-    nodesLayer.insertBefore(ROOT.el, nodesLayer.firstChild);
+    const nodeBatch = document.createDocumentFragment();
+    const linkBatch = document.createDocumentFragment();
+    mountRoot(ROOT, nodeBatch);
+    NODES.forEach(n => { if (n !== ROOT) mountNode(n, nodeBatch); });
+    NODES.forEach(n => { if (n.parent) mountLink(n, linkBatch); });
+    nodesLayer.insertBefore(nodeBatch, nodesLayer.firstChild);
+    linksSvg.appendChild(linkBatch);
     NODES.forEach(n => {
       if (n === ROOT) return;
       n.w = n.el.offsetWidth || 200;
@@ -562,7 +577,7 @@
     updateRootMeta();
   }
 
-  function mountRoot(n) {
+  function mountRoot(n, target) {
     const el = document.createElement('div');
     el.className = 'node';
     el.dataset.type = 'root';
@@ -578,7 +593,7 @@
         '<div class="root-five">5</div>' +
         '<div class="root-meta" id="rootMeta">12 разделов · 0 тем</div>' +
       '</div>';
-    nodesLayer.appendChild(el);
+    target.appendChild(el);
     n.el = el;
     n.w = 300; n.h = 300;
   }
@@ -590,7 +605,7 @@
     if (sub) sub.innerHTML = '<b>' + MODULES.length + '</b> разделов · <b>' + totalLessons() + '</b> уроков · <b>' + TOTAL_LEAVES + '</b> тем';
   }
 
-  function mountNode(n) {
+  function mountNode(n, target) {
     const el = document.createElement('button');
     el.type = 'button';
     el.className = 'node';
@@ -640,7 +655,7 @@
       if (state.progress.has(n.id)) el.classList.add('is-studied');
     }
 
-    nodesLayer.appendChild(el);
+    target.appendChild(el);
     n.el = el;
 
     el.addEventListener('click', (e) => {
@@ -657,7 +672,7 @@
     n.link.classList.toggle('is-active', on);
   }
 
-  function mountLink(child) {
+  function mountLink(child, target) {
     const parent = child.parent;
     const g = document.createElementNS(SVGNS, 'g');
     g.setAttribute('class', 'link');
@@ -669,7 +684,7 @@
     core.setAttribute('stroke', child.color);
     g.appendChild(halo);
     g.appendChild(core);
-    linksSvg.appendChild(g);
+    target.appendChild(g);
     child.link = g;
     child.linkHalo = halo;
     child.linkCore = core;
@@ -703,7 +718,9 @@
     return { rx: rx, ry: ry };
   }
 
+  let cachedRing = null;
   function ellipseRing(n, rx, ry) {
+    if (cachedRing && cachedRing.n === n && cachedRing.rx === rx && cachedRing.ry === ry) return cachedRing.points;
     const steps = 1440;
     const pts = [{ x: 0, y: -ry, acc: 0 }];
     let total = 0;
@@ -725,12 +742,37 @@
       const f = (target - a.acc) / span;
       out.push({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f });
     }
+    cachedRing = { n: n, rx: rx, ry: ry, points: out };
     return out;
+  }
+
+  // Expand the ring until the actual card rectangles have enough clearance.
+  // The centre stays fixed and every child keeps its order around the ring.
+  function separatedRing(focus, kids, rx, ry, centerScale) {
+    const pts = ellipseRing(kids.length, rx, ry);
+    const boxes = [{ x: 0, y: 0, w: focus.w * centerScale, h: focus.h * centerScale }];
+    kids.forEach((n, i) => boxes.push({ x: pts[i].x, y: pts[i].y, w: n.w, h: n.h }));
+    let factor = 1;
+    const gap = 24;
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const a = boxes[i], b = boxes[j];
+        const dx = Math.abs(a.x - b.x), dy = Math.abs(a.y - b.y);
+        const needX = (a.w + b.w) / 2 + gap;
+        const needY = (a.h + b.h) / 2 + gap;
+        // Separation on either axis is sufficient.
+        const ratio = Math.min(dx > 0.001 ? needX / dx : Infinity,
+                               dy > 0.001 ? needY / dy : Infinity);
+        if (Number.isFinite(ratio)) factor = Math.max(factor, ratio);
+      }
+    }
+    return pts.map(p => ({ x: p.x * factor, y: p.y * factor }));
   }
 
   function computeLayout(focus) {
     const result = new Map();
-    result.set(focus.id, { x: 0, y: 0, s: focus.type === 'root' ? 1 : 1.14 });
+    const centerScale = focus.type === 'root' ? 1 : 1.14;
+    result.set(focus.id, { x: 0, y: 0, s: centerScale });
     const kids = focus.children;
     if (!kids.length) return result;
 
@@ -744,25 +786,10 @@
       return result;
     }
 
-    if (focus.type === 'root') {
-      const r = overviewRadii();
-      const pts = ellipseRing(kids.length, r.rx, r.ry);
-      kids.forEach((c, i) => {
-        const f = i % 2 ? 0.80 : 1.02;
-        result.set(c.id, { x: pts[i].x * f, y: pts[i].y * f, s: 1 });
-      });
-    } else {
-      const R = focus.type === 'module' ? 300 : 280;
-      const n = kids.length;
-      if (n === 1) {
-        result.set(kids[0].id, { x: 0, y: -R, s: 1 });
-      } else {
-        for (let i = 0; i < n; i++) {
-          const a = -Math.PI / 2 + (i * Math.PI * 2) / n;
-          result.set(kids[i].id, { x: Math.cos(a) * R, y: Math.sin(a) * R, s: 1 });
-        }
-      }
-    }
+    const radii = focus.type === 'root' ? overviewRadii() :
+      { rx: focus.type === 'module' ? 300 : 280, ry: focus.type === 'module' ? 300 : 280 };
+    const pts = separatedRing(focus, kids, radii.rx, radii.ry, centerScale);
+    kids.forEach((c, i) => result.set(c.id, { x: pts[i].x, y: pts[i].y, s: 1 }));
     return result;
   }
 
@@ -782,6 +809,9 @@
       applyNode(n);
       n.el.style.visibility = n.to > 0 ? 'visible' : 'hidden';
       n.t0 = null;
+      activeNodes.delete(n);
+    } else {
+      activeNodes.add(n);
     }
     startLoop();
   }
@@ -819,11 +849,12 @@
 
   function tick(now) {
     let alive = false;
-    const moving = new Set();
+    const movingLinks = new Set();
 
-    NODES.forEach(n => {
+    activeNodes.forEach(n => {
       if (n.t0 != null) {
-        moving.add(n.id);
+        if (n.link) movingLinks.add(n);
+        n.children.forEach(child => { if (child.link) movingLinks.add(child); });
         if (now < n.t0) { alive = true; return; }
         const p = Math.min(1, (now - n.t0) / n.dur);
         const e = easeOut(p);
@@ -836,13 +867,14 @@
           alive = true;
         } else {
           n.t0 = null;
+          activeNodes.delete(n);
           if (n.to === 0) n.el.style.visibility = 'hidden';
         }
       }
     });
 
-    NODES.forEach(n => {
-      if (n.link && n.parent && (moving.has(n.id) || moving.has(n.parent.id))) {
+    movingLinks.forEach(n => {
+      if (n.link && n.parent) {
         updateLink(n);
         n.link.style.opacity = (Math.min(n.o, n.parent.o)).toFixed(3);
       }
@@ -883,9 +915,7 @@
     const availW = Math.max(160, vw - panelW - (mobile ? 40 : 150));
     const availH = Math.max(160, vh - (mobile ? 170 : 205) - railH);
     let s = Math.min(availW / (maxX - minX), availH / (maxY - minY));
-    s = clamp(s, mobile ? (state.panelOpen ? .55 : .5) : .42, 1.3);
-    // Keep the overview readable on desktop: do not shrink labels to micro-type.
-    if (!state.focusId && !mobile) s = Math.max(s, .60);
+    s = clamp(s, .18, 1.3);
 
     const screenX = (vw - panelW) / 2;
     const screenY = (vh + (mobile ? 44 : 70) + railH) / 2;
@@ -897,7 +927,7 @@
   function zoomAt(px, py, factor) {
     const c = state.cam;
     const s0 = c.s;
-    const s1 = clamp(s0 * factor, .3, 2.4);
+    const s1 = clamp(s0 * factor, .18, 2.4);
     if (Math.abs(s1 - s0) < .0001) return;
     const x1 = px - (px - c.x) * (s1 / s0);
     const y1 = py - (py - c.y) * (s1 / s0);
@@ -912,6 +942,7 @@
 
   /* --------------------------- focus --------------------------- */
   function applyFocus(id, opts) {
+    if (id === 'vpr') { openVpr(); return; }
     opts = opts || {};
     if (!mapReady) finishMapBoot(true);
     const focus = id ? NODES.get(id) : ROOT;
@@ -959,6 +990,13 @@
       n.el.classList.toggle('is-center', n.id === focus.id && n.type !== 'root');
     });
 
+    // With animations disabled, no animation frame will update the SVG links.
+    if (reduced) NODES.forEach(n => {
+      if (!n.link || !n.parent) return;
+      updateLink(n);
+      n.link.style.opacity = Math.min(n.o, n.parent.o).toFixed(3);
+    });
+
     updateDeco(focus);
     updateMobileHome();
 
@@ -986,6 +1024,7 @@
   }
 
   function onNodeClick(n) {
+    if (n.kind === 'vpr') { openVpr(); return; }
     if (n.type === 'module') {
       if (state.focusId === n.id) { goUp(); } else { applyFocus(n.id); }
     } else if (n.type === 'branch') {
@@ -1046,7 +1085,7 @@
       b.dataset.mh = m.id;
       applyColor(b, m.color);
       const lessonCount = (LESSONS.get(m.id) || []).length;
-      const meta = m.kind === 'exam'
+      const meta = m.kind === 'vpr' ? '4 категории заданий' : m.kind === 'exam'
         ? 'Итоговый тест · ' + m.count + ' тем'
         : lessonCount + ' ' + (lessonCount === 1 ? 'урок' : lessonCount < 5 ? 'урока' : 'уроков') + ' · ' + m.count + ' тем';
       b.innerHTML =
@@ -1513,6 +1552,8 @@
       (writing ? renderBlocks([writing], mod, null) : '') +
       '<div class="tip"><span class="tip-ico">💡</span><div>Сначала прочитай текст урока и открой темы, затем пройди проверку. Если ошибся — вернись к тексту или правилу, а не просто запоминай ответ.</div></div>';
 
+    restorePracticeAnswers();
+
     renderLessonFoot(mod, lesson);
   }
 
@@ -1647,7 +1688,85 @@
       .trim();
   }
 
-  function checkGap(button) {
+  // Answers are scoped to this browser and to the exact lesson/question text.
+  // An edited question therefore cannot accidentally inherit an old answer.
+  function practiceOwner() {
+    if (window.SP5_STUDENT && SP5_STUDENT.id) return 'auth:' + SP5_STUDENT.id;
+    const cls = STORE.get('sp5.classCode', '') || '';
+    const student = STORE.get('sp5.studentCode', '') || '';
+    return encodeURIComponent(String(cls)) + ':' + encodeURIComponent(String(student));
+  }
+  function practiceStorageKey() {
+    const prefix = 'sp5.practice.v1:' + practiceOwner() + ':';
+    if (state.panelLesson) return prefix + 'lesson:' + state.panelLesson.modId + ':' + state.panelLesson.code;
+    if (state.panelLeafId) return prefix + 'leaf:' + state.panelLeafId;
+    return '';
+  }
+
+  function practiceItemKey(item) {
+    const key = item.dataset.practiceKey;
+    if (!key) return '';
+    const peers = Array.from(panelBody.querySelectorAll('[data-practice-key]')).filter(el => el.dataset.practiceKey === key);
+    return key + ':' + peers.indexOf(item);
+  }
+
+  function savePracticeAnswer(item, value) {
+    const storageKey = practiceStorageKey(), itemKey = practiceItemKey(item);
+    if (!storageKey || !itemKey) return;
+    const previous = STORE.get(storageKey, {});
+    const data = previous && typeof previous === 'object' && !Array.isArray(previous) ? previous : {};
+    if (value === null) delete data[itemKey]; else data[itemKey] = value;
+    try { localStorage.setItem(storageKey, JSON.stringify(data)); if (window.SP5_STUDENT && SP5_STUDENT.id) SP5_STUDENT.saved("practice:" + storageKey.slice(("sp5.practice.v1:" + practiceOwner() + ":").length), data); }
+    catch (error) { toast('Не удалось сохранить ответ на этом устройстве'); }
+  }
+
+  function addPracticeRetry(item) {
+    if (item.querySelector('[data-practice-retry]')) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'gap-check';
+    button.dataset.practiceRetry = '1';
+    button.textContent = 'Попробовать ещё раз';
+    item.appendChild(button);
+  }
+
+  function showChoiceAnswer(item, chosen, restoring) {
+    const opts = item.querySelectorAll('.choice-opt');
+    if (!Number.isInteger(chosen) || chosen < 0 || chosen >= opts.length) return;
+    const correct = parseInt(item.dataset.correct, 10) || 0;
+    const ok = chosen === correct;
+    item.classList.add('is-answered');
+    opts.forEach((b, i) => { b.disabled = true; if (i === correct) b.classList.add('is-correct'); });
+    if (!ok) opts[chosen].classList.add('is-wrong');
+    const verdict = document.createElement('div');
+    verdict.className = 'choice-verdict ' + (ok ? 'ok' : 'no');
+    verdict.textContent = ok ? 'Правильно!' : 'Не совсем. Правильный вариант подсвечен.';
+    const exp = item.querySelector('.choice-explain');
+    item.insertBefore(verdict, exp);
+    if (exp) exp.hidden = false;
+    addPracticeRetry(item);
+    if (!restoring) savePracticeAnswer(item, { chosen: chosen });
+  }
+
+  function restorePracticeAnswers() {
+    const storageKey = practiceStorageKey();
+    if (!storageKey) return;
+    const saved = STORE.get(storageKey, {});
+    if (!saved || typeof saved !== 'object') return;
+    panelBody.querySelectorAll('[data-practice-key]').forEach(item => {
+      const answer = saved[practiceItemKey(item)];
+      if (!answer || typeof answer !== 'object') return;
+      if (item.classList.contains('choice-item')) showChoiceAnswer(item, answer.chosen, true);
+      else if (item.classList.contains('gap-item')) {
+        const input = item.querySelector('.gap-input'), button = item.querySelector('[data-gap-check]');
+        if (!input || !button || typeof answer.value !== 'string') return;
+        input.value = answer.value;
+        if (answer.checked) checkGap(button, true);
+      }
+    });
+  }
+
+  function checkGap(button, restoring) {
     const item = button.closest('.gap-item');
     if (!item) return;
     const input = item.querySelector('.gap-input');
@@ -1668,7 +1787,9 @@
       : 'Не совсем. Правильно: <b>' + esc(answer) + '</b>' + (hint ? ' — ' + esc(hint) : '');
     input.disabled = true;
     button.disabled = true;
-    if (state.panelLesson) {
+    addPracticeRetry(item);
+    if (!restoring) savePracticeAnswer(item, { value: input.value, checked: true });
+    if (!restoring && state.panelLesson) {
       const mod = NODES.get(state.panelLesson.modId);
       trackEvent('practice_answer', {
         module: mod ? mod.title : '',
@@ -1811,6 +1932,7 @@
         '</div>'
       : '';
     panelBody.innerHTML = grammarHero + renderBlocks(leaf.data.blocks || [], mod, leaf);
+    restorePracticeAnswers();
     panelBody.scrollTop = Math.max(0, Number(opts.scroll) || 0);
     saveLast(leaf, panelBody.scrollTop, true);
     renderPanelFoot(leaf);
@@ -1918,7 +2040,7 @@
         const items = (b.items || []).map((it, qi) => {
           const opts = (it.options || []).map((o, oi) =>
             '<button class="choice-opt" type="button" data-opt="' + oi + '">' + o + '</button>').join('');
-          return '<div class="choice-item" data-correct="' + (it.correct || 0) + '">' +
+          return '<div class="choice-item" data-practice-key="' + attr(JSON.stringify(['choice', it.q, it.options, it.correct || 0])) + '" data-correct="' + (it.correct || 0) + '">' +
             '<div class="choice-q"><span class="num">' + (qi + 1) + '.</span>' + it.q + '</div>' +
             '<div class="choice-options">' + opts + '</div>' +
             '<div class="choice-explain" hidden>' + (it.explain || '') + '</div>' +
@@ -1934,7 +2056,7 @@
         const items = (b.items || []).map((it, i) => {
           const sentence = String(it.q || '').replace('______',
             '<input class="gap-input" type="text" inputmode="text" autocomplete="off" spellcheck="false" aria-label="Впиши пропущенное слово">');
-          return '<div class="gap-item" data-answer="' + attr(it.answer) + '" data-accept="' + attr(JSON.stringify(it.accepted || [])) + '" data-hint="' + attr(it.hint || '') + '">' +
+          return '<div class="gap-item" data-practice-key="' + attr(JSON.stringify(['gap', it.q, it.answer, it.accepted || []])) + '" data-answer="' + attr(it.answer) + '" data-accept="' + attr(JSON.stringify(it.accepted || [])) + '" data-hint="' + attr(it.hint || '') + '">' +
             '<div class="gap-q"><span class="num">' + (i + 1) + '.</span>' + sentence + '</div>' +
             '<button class="gap-check" type="button" data-gap-check>Проверить</button>' +
             '<div class="gap-result" hidden></div>' +
@@ -2138,7 +2260,11 @@
   /* =====================================================================
      Flashcards
      ===================================================================== */
+  // Course blocks are final after boot. Give each game its own list to reorder.
+  const wordLists = new WeakMap();
   function moduleWords(mod) {
+    const cached = wordLists.get(mod);
+    if (cached) return cached.slice();
     const seen = new Set();
     const out = [];
     moduleLeaves(mod).forEach(leaf => {
@@ -2156,7 +2282,8 @@
         }
       });
     });
-    return out;
+    wordLists.set(mod, out);
+    return out.slice();
   }
 
   function shuffle(arr) {
@@ -2319,7 +2446,7 @@
   /* =====================================================================
      Search
      ===================================================================== */
-  let INDEX = [];
+  let INDEX = null;
 
   function buildSearchIndex() {
     INDEX = [];
@@ -2370,6 +2497,10 @@
         });
       });
     });
+    INDEX.forEach(item => {
+      item.searchTitle = (item.title || '').toLowerCase();
+      item.searchSub = (item.sub || '').toLowerCase();
+    });
   }
 
   function markText(text, q) {
@@ -2382,10 +2513,11 @@
   function runSearch(raw) {
     const q = String(raw || '').trim().toLowerCase();
     if (!q) { hideSearch(); return; }
+    if (!INDEX) buildSearchIndex();
     const mods = [], lessons = [], topics = [], words = [], phrases = [];
     INDEX.forEach(item => {
-      const t = (item.title || '').toLowerCase();
-      const s = (item.sub || '').toLowerCase();
+      const t = item.searchTitle;
+      const s = item.searchSub;
       if (item.kind === 'module') {
         if (t.includes(q) || s.includes(q)) mods.push(item);
       } else if (item.kind === 'lesson') {
@@ -2399,8 +2531,8 @@
       }
     });
     const rank = arr => arr.sort((a, b) => {
-      const ia = (a.title || '').toLowerCase().indexOf(q);
-      const ib = (b.title || '').toLowerCase().indexOf(q);
+      const ia = a.searchTitle.indexOf(q);
+      const ib = b.searchTitle.indexOf(q);
       return (ia === 0 ? -1 : 0) - (ib === 0 ? -1 : 0) || ia - ib;
     });
     rank(mods); rank(lessons); rank(topics); rank(words); rank(phrases);
@@ -2507,6 +2639,15 @@
     const brand = $('#brandHome');
     if (brand) brand.addEventListener('click', e => { e.preventDefault(); applyFocus(null); });
 
+    const economyMode = $('#economyMode');
+    if (economyMode) {
+      economyMode.checked = document.documentElement.dataset.economy === '1';
+      economyMode.addEventListener('change', () => {
+        document.documentElement.dataset.economy = economyMode.checked ? '1' : '0';
+        STORE.set('sp5.economy', economyMode.checked);
+      });
+    }
+
     $('#themeBtn').addEventListener('click', () => {
       const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
       applyTheme(next);
@@ -2588,6 +2729,25 @@
       const lessonTopic = e.target.closest('[data-open-topic]');
       if (lessonTopic) { openLeaf(lessonTopic.dataset.openTopic); return; }
 
+      const retryPractice = e.target.closest('[data-practice-retry]');
+      if (retryPractice) {
+        const item = retryPractice.closest('[data-practice-key]');
+        if (!item) return;
+        savePracticeAnswer(item, null);
+        item.classList.remove('is-answered', 'is-correct', 'is-wrong');
+        item.querySelectorAll('.choice-opt').forEach(b => { b.disabled = false; b.classList.remove('is-correct', 'is-wrong'); });
+        const verdict = item.querySelector('.choice-verdict');
+        if (verdict) verdict.remove();
+        const exp = item.querySelector('.choice-explain');
+        if (exp) exp.hidden = true;
+        const input = item.querySelector('.gap-input'), check = item.querySelector('[data-gap-check]'), result = item.querySelector('.gap-result');
+        if (input) { input.disabled = false; input.value = ''; }
+        if (check) check.disabled = false;
+        if (result) { result.hidden = true; result.textContent = ''; }
+        retryPractice.remove();
+        return;
+      }
+
       const gapCheck = e.target.closest('[data-gap-check]');
       if (gapCheck) { checkGap(gapCheck); return; }
 
@@ -2600,11 +2760,10 @@
         if (!window.SP5_ANALYTICS || !SP5_ANALYTICS.submitWriting) { toast('Кабинет учителя не подключён'); return; }
         writeSubmit.disabled = true;
         writeSubmit.textContent = 'Отправляем…';
-        SP5_ANALYTICS.submitWriting({
-          module: block.dataset.writeModule || '',
-          lesson: block.dataset.writeCode || '',
-          text: text
-        }).then(() => {
+        const submit = window.SP5_STUDENT && SP5_STUDENT.id && SP5_STUDENT.submitWriting
+          ? SP5_STUDENT.submitWriting({ modId: block.dataset.writeModId, code: block.dataset.writeCode, text: text })
+          : SP5_ANALYTICS.submitWriting({ module: block.dataset.writeModule || '', lesson: block.dataset.writeCode || '', text: text });
+        submit.then(() => {
           writeSubmit.textContent = 'Отправлено';
           const status = block.querySelector('[data-write-status]');
           if (status) status.textContent = 'Работа отправлена учителю.';
@@ -2817,22 +2976,8 @@
       if (opt) {
         const item = opt.closest('.choice-item');
         if (!item || item.classList.contains('is-answered')) return;
-        item.classList.add('is-answered');
-        const correct = parseInt(item.dataset.correct, 10) || 0;
         const chosen = parseInt(opt.dataset.opt, 10);
-        const opts = item.querySelectorAll('.choice-opt');
-        opts.forEach((b, i) => {
-          b.disabled = true;
-          if (i === correct) b.classList.add('is-correct');
-        });
-        const ok = chosen === correct;
-        if (!ok) opt.classList.add('is-wrong');
-        const verdict = document.createElement('div');
-        verdict.className = 'choice-verdict ' + (ok ? 'ok' : 'no');
-        verdict.textContent = ok ? 'Правильно!' : 'Не совсем. Правильный вариант подсвечен.';
-        const exp = item.querySelector('.choice-explain');
-        item.insertBefore(verdict, exp);
-        if (exp) exp.hidden = false;
+        showChoiceAnswer(item, chosen, false);
         return;
       }
 
@@ -2841,6 +2986,12 @@
     });
 
     panelBody.addEventListener('input', e => {
+      const gapInput = e.target.closest('.gap-input');
+      if (gapInput) {
+        const item = gapInput.closest('.gap-item');
+        if (item) savePracticeAnswer(item, { value: gapInput.value, checked: false });
+        return;
+      }
       const input = e.target.closest('[data-write-input]');
       if (!input) return;
       const block = input.closest('.write-block');
@@ -2971,6 +3122,24 @@
     const pointers = new Map();
     let drag = null;
     let pinch = null;
+    let gestureFrame = null;
+
+    function queueGestureCam(x, y, s) {
+      const c = state.cam;
+      c.x = x; c.y = y; c.s = s; c.t0 = null;
+      if (gestureFrame !== null) return;
+      gestureFrame = requestAnimationFrame(() => {
+        gestureFrame = null;
+        applyCam();
+      });
+    }
+
+    function flushGestureCam() {
+      if (gestureFrame === null) return;
+      cancelAnimationFrame(gestureFrame);
+      gestureFrame = null;
+      applyCam();
+    }
 
     stage.addEventListener('pointerdown', e => {
       if (e.button !== undefined && e.button !== 0) return;
@@ -3003,7 +3172,7 @@
         const cy = (p[0].y + p[1].y) / 2;
         const x = cx - (pinch.cx - pinch.camx) * (s / pinch.s);
         const y = cy - (pinch.cy - pinch.camy) * (s / pinch.s);
-        setCam(x, y, s);
+        queueGestureCam(x, y, s);
         state.suppressClick = true;
       } else if (drag) {
         const dx = e.clientX - drag.x;
@@ -3013,13 +3182,14 @@
           stage.classList.add('is-dragging');
         }
         if (drag.moved) {
-          setCam(drag.cx + dx, drag.cy + dy, state.cam.s);
+          queueGestureCam(drag.cx + dx, drag.cy + dy, state.cam.s);
           state.suppressClick = true;
         }
       }
     });
 
     const release = e => {
+      flushGestureCam();
       pointers.delete(e.pointerId);
       if (pointers.size === 0) {
         stage.classList.remove('is-dragging');
@@ -3120,7 +3290,6 @@
     if (window.innerWidth < 820 && !mapNeedsParam) {
       buildDock();
       buildMobileHome();
-      buildSearchIndex();
       bindEvents();
       state.cam.x = window.innerWidth / 2;
       state.cam.y = window.innerHeight / 2;
@@ -3135,7 +3304,6 @@
     finishMapBoot();
     buildDock();
     buildMobileHome();
-    buildSearchIndex();
     bindEvents();
 
     if (params.get('theme') === 'light' || params.get('theme') === 'dark') applyTheme(params.get('theme'));

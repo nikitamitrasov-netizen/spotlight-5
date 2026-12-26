@@ -1153,7 +1153,83 @@ html[data-theme="light"] .modal-box{ background:#fcfbf7; }
   .cards-controls .again,.cards-controls .know{ font-size:13.5px; }
 }
 
+/* Keep the same ambient colours without large blur layers on phones. */
+html[data-economy="1"] .orb, html[data-economy="1"][data-theme="light"] .orb{ filter:none; animation:none; }
+html[data-economy="1"] .orb-1{ background:radial-gradient(circle, rgba(96,116,255,.35) 0%, rgba(96,116,255,0) 72%); }
+html[data-economy="1"] .orb-2{ background:radial-gradient(circle, rgba(255,110,175,.22) 0%, rgba(255,110,175,0) 72%); }
+html[data-economy="1"] .orb-3{ background:radial-gradient(circle, rgba(64,205,175,.2) 0%, rgba(64,205,175,0) 72%); }
+html[data-economy="1"] *, html[data-economy="1"] *::before, html[data-economy="1"] *::after{
+  -webkit-backdrop-filter:none !important; backdrop-filter:none !important;
+  animation-duration:.001ms !important; animation-iteration-count:1 !important; transition-duration:.001ms !important;
+}
+html[data-economy="1"] .grain{ display:none; }
+.economy-setting{ display:flex; align-items:flex-start; gap:10px; padding:12px; margin-bottom:12px; border:1px solid var(--line); border-radius:12px; background:var(--card); cursor:pointer; }
+.economy-setting input{ width:19px; height:19px; margin:2px 0 0; accent-color:var(--accent); flex:none; }
+.economy-setting span{ display:flex; flex-direction:column; gap:3px; }
+.economy-setting small{ color:var(--muted); font-size:14px; line-height:1.4; }
+@media (max-width:820px), (prefers-reduced-motion:reduce){
+  .orb, html[data-theme="light"] .orb{ filter:none; }
+  .orb-1{ background:radial-gradient(circle, rgba(96,116,255,.35) 0%, rgba(96,116,255,0) 72%); }
+  .orb-2{ background:radial-gradient(circle, rgba(255,110,175,.22) 0%, rgba(255,110,175,0) 72%); }
+  .orb-3{ background:radial-gradient(circle, rgba(64,205,175,.2) 0%, rgba(64,205,175,0) 72%); }
+}
+
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{ animation-duration:.001ms !important; animation-iteration-count:1 !important; transition-duration:.001ms !important; }
   .orb{ animation:none; }
+}
+
+/* Keep the header and the map centre readable at intermediate widths. */
+.topbar{
+  grid-template-columns:max-content minmax(0, 1fr) max-content;
+}
+.brand{ white-space:nowrap; }
+.brand-mark{ flex:none; }
+.brand-copy{ flex:none; }
+.search{ min-width:0; width:min(100%, 440px); }
+#searchInput{ min-width:0; }
+.top-actions{ min-width:0; }
+.root-card{ text-align:center; padding:22px; }
+.root-kicker,.root-word,.root-five,.root-meta{
+  max-width:100%; flex:none; text-align:center; white-space:nowrap;
+}
+.root-kicker{ font-size:11px; letter-spacing:.15em; }
+.root-word{ letter-spacing:.10em; text-indent:0; }
+.root-meta{ font-size:11px; letter-spacing:.045em; }
+
+@media (min-width:821px) and (max-width:1180px){
+  .topbar{ gap:14px; padding:0 20px; }
+  .top-actions{ gap:6px; }
+  .search{ width:min(100%, 360px); }
+}
+@media (min-width:821px) and (max-width:980px){
+  .topbar{ gap:10px; padding:0 14px; }
+  .top-actions{ gap:5px; }
+  .top-actions .icon-btn{ width:38px; height:38px; }
+}
+@media (max-width:820px){
+  .topbar,body.is-mobile-home .topbar{
+    height:auto; min-height:0; padding:8px 12px;
+    grid-template-columns:minmax(0,1fr) max-content;
+    grid-template-areas:"brand actions" "search search";
+    gap:8px;
+  }
+  .topbar > .brand{ grid-area:brand; }
+  .topbar > .search{ grid-area:search; width:100%; }
+  .topbar > .top-actions{ grid-area:actions; gap:5px; }
+  .crumbs{ top:118px; }
+}
+@media (max-width:560px){
+  .topbar .brand-copy{ display:flex; }
+  .topbar .brand{ gap:6px; }
+  .topbar .brand-mark{ width:30px; height:30px; border-radius:9px; }
+  .topbar .brand-mark .icon{ width:18px; height:18px; }
+  .topbar .brand-title{ font-size:14px; }
+  .topbar .top-actions .icon-btn{ width:34px; height:36px; }
+  .topbar .view-switch{ padding:0 7px; }
+  body.is-mobile-home .topbar .icon-btn{ width:34px; height:36px; }
+}
+@media (max-width:360px){
+  .topbar .brand-copy{ display:none; }
+  .topbar > .top-actions{ gap:4px; }
 }

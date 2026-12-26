@@ -5,8 +5,11 @@
   const cfg = window.SP5_SUPABASE || {};
   const URL_BASE = String(cfg.url || '').replace(/\/+$/, '');
   const ANON_KEY = String(cfg.anonKey || '');
+  const LEGACY_CODE_ENABLED = false;
   const ENABLED = /^https:\/\/.+\.supabase\.co$/i.test(URL_BASE) && ANON_KEY.length > 20;
   const QUEUE_KEY = 'sp5.analytics.queue';
+  const EVENT_PREFIX = 'sp5.analytics.event.v2.';
+  const LOCK_KEY = 'sp5.analytics.flush-lock.v2';
   const CLASS_KEY = 'sp5.classCode';
   const STUDENT_KEY = 'sp5.studentCode';
   const NAME_KEY = 'sp5.analytics.name';
@@ -56,20 +59,47 @@
   let nameSkipped = !!readJSON(NAME_SKIP_KEY, false);
   let classSkipped = !!readJSON(CLASS_SKIP_KEY, false);
   let teacherMode = !!readJSON(TEACHER_KEY, false);
+  if (window.SP5_STUDENT && SP5_STUDENT.id) {
+    classCode = '';
+    studentName = String(SP5_STUDENT.identity.display_name || '').slice(0, 60);
+  }
 
-  let queue = readJSON(QUEUE_KEY, []);
-  if (!Array.isArray(queue)) queue = [];
+  // The old queue has no reliable class/identity per event. Keep it intact:
+  // sending it automatically could attribute a student's work to another class.
+  const legacyQueue = readJSON(QUEUE_KEY, []);
   let flushing = false;
   let flushTimer = null;
+  const volatileEvents = new Map();
+  let storageWarningShown = false;
 
-  function persistQueue() {
-    writeJSON(QUEUE_KEY, queue.slice(-120));
+  function warnQueueStorage() {
+    if (storageWarningShown) return;
+    storageWarningShown = true;
+    toast('Не удалось сохранить результаты для учителя. Подключитесь к интернету и не закрывайте страницу.');
+  }
+
+  function pendingEvents() {
+    const records = new Map(volatileEvents);
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key || !key.startsWith(EVENT_PREFIX)) continue;
+        const raw = localStorage.getItem(key);
+        try {
+          const item = JSON.parse(raw);
+          if (item && item.classCode && item.studentCode && item.event) records.set(key, item);
+        } catch (e) { /* Leave unreadable records untouched. */ }
+      }
+    } catch (e) { warnQueueStorage(); }
+    return Array.from(records, ([key, item]) => ({ key, item }))
+      .filter(record => record.item.classCode === classCode && record.item.studentCode === studentCode)
+      .sort((a, b) => a.key.localeCompare(b.key));
   }
 
   function track(event, detail) {
-    if (!ENABLED || !classCode || !event) return;
+    if (!LEGACY_CODE_ENABLED || !ENABLED || !classCode || !event) return;
     detail = detail || {};
-    queue.push({
+    const payload = {
       event: event,
       module: detail.module || '',
       lesson: detail.lesson || '',
@@ -81,17 +111,20 @@
       duration: Number.isFinite(Number(detail.duration)) ? Number(detail.duration) : null,
       meta: Object.assign({}, detail.meta || {}, { student_name: studentName || '' }),
       ts: new Date().toISOString()
-    });
-    persistQueue();
-    if (queue.length >= 8) flush();
-    else if (!flushTimer) flushTimer = setTimeout(() => { flushTimer = null; flush(); }, 12000);
+    };
+    const key = EVENT_PREFIX + Date.now().toString(36) + '.' + Math.random().toString(36).slice(2) + '.' + Math.random().toString(36).slice(2);
+    const item = { classCode: classCode, studentCode: studentCode, event: payload };
+    try { localStorage.setItem(key, JSON.stringify(item)); }
+    catch (e) { volatileEvents.set(key, item); warnQueueStorage(); }
+    if (!flushTimer) flushTimer = setTimeout(() => { flushTimer = null; flush(); }, 12000);
   }
 
-  async function flush() {
-    if (!ENABLED || !classCode || flushing || !queue.length) return;
-    if (navigator.onLine === false) return;
-    flushing = true;
-    const batch = queue.slice(0, 50);
+  async function flushBatch(onlyVolatile) {
+    const records = pendingEvents().filter(record => !onlyVolatile || volatileEvents.has(record.key)).slice(0, 50);
+    if (!records.length) return;
+    const batchClass = classCode;
+    const batchStudent = studentCode;
+    const batch = records.map(record => record.item.event);
     try {
       const response = await fetch(URL_BASE + '/rest/v1/rpc/record_events', {
         method: 'POST',
@@ -102,19 +135,76 @@
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          p_class_code: classCode,
-          p_student_code: studentCode,
+          p_class_code: batchClass,
+          p_student_code: batchStudent,
           p_events: batch
         })
       });
       if (!response.ok) throw new Error('HTTP ' + response.status);
-      queue = queue.slice(batch.length);
-      persistQueue();
+      records.forEach(record => {
+        volatileEvents.delete(record.key);
+        try {
+          // Avoid deleting a replacement written by another tab.
+          const stored = localStorage.getItem(record.key);
+          if (stored === JSON.stringify(record.item)) localStorage.removeItem(record.key);
+        } catch (e) { warnQueueStorage(); }
+      });
     } catch (e) {
       // Keep events in the local queue; retry on the next interval/online.
-    } finally {
-      flushing = false;
     }
+  }
+
+  async function flush() {
+    if (!LEGACY_CODE_ENABLED || (window.SP5_STUDENT && SP5_STUDENT.id)) return;
+    if (!ENABLED || !classCode || flushing || navigator.onLine === false) return;
+    flushing = true;
+    try {
+      if (navigator.locks && navigator.locks.request) {
+        await navigator.locks.request('spotlight5-analytics-flush', { ifAvailable: true }, lock => lock ? flushBatch() : undefined);
+      } else {
+        // Best-effort lease for older browsers that lack the Web Locks API.
+        const token = Date.now().toString(36) + '.' + Math.random().toString(36).slice(2);
+        let ownsLease = false;
+        try {
+          const old = readJSON(LOCK_KEY, null);
+          if (!old || old.expires < Date.now()) {
+            localStorage.setItem(LOCK_KEY, JSON.stringify({ token: token, expires: Date.now() + 30000 }));
+            ownsLease = (readJSON(LOCK_KEY, {}) || {}).token === token;
+          }
+        } catch (e) { warnQueueStorage(); }
+        if (ownsLease) {
+          try { await flushBatch(); }
+          finally {
+            try { if ((readJSON(LOCK_KEY, {}) || {}).token === token) localStorage.removeItem(LOCK_KEY); } catch (e) { /* retry later */ }
+          }
+        } else if (volatileEvents.size) {
+          // Volatile records exist only in this tab, so they can be sent without
+          // claiming ownership of durable records held in shared localStorage.
+          await flushBatch(true);
+        }
+      }
+    } finally { flushing = false; }
+  }
+
+  function legacyQueueCount() {
+    const items = readJSON(QUEUE_KEY, []);
+    return Array.isArray(items) ? items.length : 0;
+  }
+
+  function downloadLegacyQueue() {
+    const items = readJSON(QUEUE_KEY, []);
+    if (!Array.isArray(items) || !items.length) {
+      toast('Старых неотправленных результатов нет');
+      return;
+    }
+    const blob = new Blob([JSON.stringify({ version: 1, events: items }, null, 2)], { type: 'application/json;charset=utf-8' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = 'spotlight5-unsent-results.json';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
 
   async function rpc(name, payload) {
@@ -153,28 +243,16 @@
     writeJSON(DONE_KEY, map);
   }
 
-  async function getAssignments() {
-    if (!ENABLED || !classCode) return [];
-    const list = await rpc('get_assignments', { p_class_code: classCode });
-    return Array.isArray(list) ? list : [];
-  }
+  async function getAssignments() { return []; }
 
-  async function submitWriting(payload) {
-    if (!ENABLED || !classCode) throw new Error('Класс не подключён');
-    return rpc('submit_writing', {
-      p_class_code: classCode,
-      p_student_code: studentCode,
-      p_student_name: studentName || '',
-      p_module: payload.module || '',
-      p_lesson: payload.lesson || '',
-      p_body: payload.text || ''
-    });
+  async function submitWriting() {
+    throw new Error('Войдите в аккаунт ученика для отправки работы');
   }
 
   async function renderHomework() {
     const box = $('#homeworkBox');
     if (!box) return;
-    if (!ENABLED || !classCode || teacherMode || new URLSearchParams(location.search).get('teacher') === '1') {
+    if ((window.SP5_STUDENT && SP5_STUDENT.id) || !ENABLED || !classCode || teacherMode || new URLSearchParams(location.search).get('teacher') === '1') {
       box.hidden = true;
       return;
     }
@@ -229,10 +307,6 @@
 
   function setClassCode(value) {
     const next = normalizeCode(value);
-    if (next !== classCode) {
-      queue = [];
-      persistQueue();
-    }
     classCode = next;
     classSkipped = false;
     writeJSON(CLASS_SKIP_KEY, false);
@@ -240,7 +314,6 @@
     if (classCode) {
       toast('Класс подключён: ' + classCode);
       flush();
-      setTimeout(maybeAskName, 500);
       renderHomework();
     } else {
       toast('Код класса удалён');
@@ -257,11 +330,12 @@
     classModal.hidden = true;
     classModal.innerHTML = '<div class="modal-box join-box" role="dialog" aria-modal="true" aria-labelledby="joinClassTitle">' +
       '<div class="join-head"><span class="teacher-badge">Подключение к классу</span>' +
-      '<h2 id="joinClassTitle">Введите код класса</h2>' +
+      '<h2 id="joinClassTitle">Подключение ученика</h2>' +
       '<p>Код даёт учитель. Например, <b>6G-2026</b>. Он нужен, чтобы результаты попали в отчёт учителя.</p></div>' +
       '<label class="teacher-field">Код класса<input id="joinClassInput" maxlength="24" placeholder="6G-2026" autocomplete="off"></label>' +
       '<div id="joinClassError" class="teacher-error" hidden></div>' +
-      '<div class="join-actions"><button class="sp5-btn primary" type="button" id="joinClassSave">Подключиться</button>' +
+      '<div class="join-actions"><button class="sp5-btn primary" type="button" id="joinAccount">Войти с логином</button>' +
+      '<button class="sp5-btn" type="button" id="joinClassSave">Подключиться по коду</button>' +
       '<button class="sp5-btn" type="button" id="joinClassSkip">Без класса</button></div>' +
       '<p class="join-note">Код хранится в этом браузере. Без класса сайт работает как обычно, но результаты не попадут учителю.</p></div>';
     document.body.appendChild(classModal);
@@ -279,6 +353,10 @@
       classModal.hidden = true;
       setClassCode(code);
     };
+    $('#joinAccount', classModal).addEventListener('click', () => {
+      classModal.hidden = true;
+      document.dispatchEvent(new Event('sp5:open-student-account'));
+    });
     $('#joinClassSave', classModal).addEventListener('click', save);
     $('#joinClassInput', classModal).addEventListener('keydown', e => { if (e.key === 'Enter') save(); });
     $('#joinClassSkip', classModal).addEventListener('click', () => {
@@ -292,7 +370,9 @@
   }
 
   function maybeAskClass() {
+    if (window.SP5_STUDENT && SP5_STUDENT.id) return;
     if (!ENABLED || classCode || classSkipped || teacherMode) return;
+    if (new URLSearchParams(window.location.search).get('student') === '1') return;
     if (new URLSearchParams(window.location.search).get('teacher') === '1') return;
     ensureClassModal();
     $('#joinClassInput', classModal).value = '';
@@ -351,6 +431,7 @@
   }
 
   function maybeAskName() {
+    if (window.SP5_STUDENT && SP5_STUDENT.id) return;
     if (!ENABLED || !classCode || studentName || nameSkipped || teacherMode) return;
     if (new URLSearchParams(window.location.search).get('teacher') === '1') return;
     ensureNameModal();
@@ -376,8 +457,6 @@
     writeJSON(NAME_SKIP_KEY, false);
     writeJSON(CLASS_SKIP_KEY, false);
     writeJSON('sp5.student', '');
-    queue = [];
-    persistQueue();
     if (classModal) classModal.hidden = true;
     if (nameModal) nameModal.hidden = true;
     renderHomework();
@@ -416,7 +495,7 @@
     modal.id = 'teacherModal';
     modal.hidden = true;
     modal.innerHTML = '<div class="modal-box sp5-box" role="dialog" aria-modal="true" aria-labelledby="teacherTitle">' +
-      '<div class="sp5-head"><div><p class="eyebrow">Кабинет учителя</p><h2 id="teacherTitle">Класс и отчёты</h2>' +
+      '<div class="sp5-head"><div><p class="eyebrow">Кабинет учителя</p><h2 id="teacherTitle">Кабинет учителя</h2>' +
       '<p>Анонимные события, тесты и прогресс — только для вашего класса.</p></div>' +
       '<button class="icon-btn" type="button" data-teacher-close aria-label="Закрыть">' + (window.SP5 ? SP5.icon('x') : '×') + '</button></div>' +
       '<div class="sp5-body" id="teacherBody"></div></div>';
@@ -448,6 +527,7 @@
   }
 
   function openTeacher() {
+    if (window.SP5_STUDENT && SP5_STUDENT.id) { toast('Сначала выйдите из аккаунта ученика'); return; }
     setTeacherMode(true);
     ensureModal();
     modal.hidden = false;
@@ -487,7 +567,7 @@
   function getClient() {
     if (!ENABLED) return Promise.reject(new Error('Supabase не настроен'));
     if (clientPromise) return clientPromise;
-    clientPromise = loadScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2')
+    clientPromise = loadScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.8/dist/umd/supabase.js')
       .then(() => {
         if (!window.supabase || !window.supabase.createClient) throw new Error('Supabase SDK недоступен');
         return window.supabase.createClient(URL_BASE, ANON_KEY);
@@ -504,7 +584,8 @@
         '<label class="teacher-field">Пароль<input id="teacherPass" type="password" autocomplete="current-password" placeholder="••••••••"></label>' +
         (message ? '<div class="teacher-error">' + esc(message) + '</div>' : '') +
         '<button class="sp5-btn primary" type="button" id="teacherLoginBtn">Войти</button>' +
-        '<p class="teacher-hint">Пользователя создаёт администратор в Supabase → Authentication → Users. Регистрация на сайте не нужна.</p>' +
+        '<button class="sp5-btn" type="button" id="teacherResetBtn">Забыли пароль?</button>' +
+        '<p class="teacher-hint" id="teacherResetStatus" role="status">Для восстановления укажите email учителя и нажмите «Забыли пароль?».</p>' +
       '</div>';
     const submit = async () => {
       const email = $('#teacherEmail', body).value.trim();
@@ -522,6 +603,20 @@
       }
       renderCabinet(client, data.session);
     };
+    $('#teacherResetBtn', body).addEventListener('click', async () => {
+      const field = $('#teacherEmail', body), btn = $('#teacherResetBtn', body);
+      const status = $('#teacherResetStatus', body);
+      if (!field.value.trim() || !field.reportValidity()) { field.focus(); return; }
+      btn.disabled = true;
+      status.textContent = 'Запрашиваем письмо…';
+      try {
+        const redirectTo = new URL('reset.html', window.location.href).href;
+        const { error } = await client.auth.resetPasswordForEmail(field.value.trim(), { redirectTo });
+        status.textContent = error ? 'Не удалось запросить письмо. Попробуйте позже.' :
+          'Если такой учётный счёт существует, письмо будет отправлено. Проверьте также спам.';
+      } catch (_) { status.textContent = 'Ошибка соединения. Попробуйте позже.'; }
+      finally { btn.disabled = false; }
+    });
     $('#teacherLoginBtn', body).addEventListener('click', submit);
     $('#teacherPass', body).addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
   }
@@ -588,6 +683,7 @@
   }
 
   async function renderCabinet(client, session) {
+    teacherState = null;
     const body = $('#teacherBody', modal);
     body.innerHTML = '<div class="teacher-loading">Загружаем классы…</div>';
     const { data: classes, error } = await client.from('classes').select('*').order('created_at', { ascending: true });
@@ -601,40 +697,69 @@
     }
     if (!selectedClassId || !classes.some(c => c.id === selectedClassId)) selectedClassId = classes[0].id;
     const selected = classes.find(c => c.id === selectedClassId) || classes[0];
-    const joinLink = location.origin + location.pathname + '?class=' + encodeURIComponent(selected.code);
+    const joinLink = location.origin + location.pathname + '?student=1';
     body.innerHTML =
-      '<div class="teacher-top">' +
-        '<div class="teacher-ident"><span class="teacher-badge">Класс</span><b>' + esc(selected.name) + '</b>' +
-          '<span class="teacher-sub">' + esc(selected.code) + ' · ' + esc(session.user.email || '') + '</span></div>' +
-        '<div class="teacher-top-actions">' +
-          '<button class="sp5-btn" type="button" id="teacherRefresh">Обновить</button>' +
-          '<button class="sp5-btn" type="button" id="teacherQR">QR класса</button>' +
-          '<button class="sp5-btn" type="button" id="teacherExcel">Скачать Excel</button>' +
-          '<button class="sp5-btn" type="button" id="teacherLogout">Выйти</button>' +
-        '</div>' +
-      '</div>' +
+      '<div class="teacher-workspace">' +
+      '<div class="teacher-top"><div class="teacher-ident"><span class="teacher-kicker">Учитель</span>' +
+        '<b>' + esc(session.user.email || 'Аккаунт учителя') + '</b></div>' +
+        '<button class="sp5-btn" type="button" id="teacherLogout">Выйти</button></div>' +
       '<div class="teacher-classbar">' +
-        '<label class="teacher-field">Класс<select id="teacherClassSelect">' +
-          classes.map(c => '<option value="' + esc(c.id) + '"' + (c.id === selected.id ? ' selected' : '') + '>' + esc(c.name) + ' · ' + esc(c.code) + '</option>').join('') +
-        '</select></label>' +
-        '<button class="sp5-btn" type="button" id="teacherNewClass">Новый класс</button>' +
-      '</div>' +
-      '<div class="teacher-link"><span>Ссылка для учеников</span><code>' + esc(joinLink) + '</code>' +
-        '<button class="sp5-btn" type="button" id="teacherCopyLink">Копировать</button></div>' +
-      '<div class="teacher-tabs">' +
+        '<label class="teacher-field">Текущий класс<select id="teacherClassSelect">' +
+          classes.map(c => '<option value="' + esc(c.id) + '"' + (c.id === selected.id ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') +
+        '</select></label><button class="sp5-btn" type="button" id="teacherNewClass">Добавить класс</button></div>' +
+      '<div class="teacher-main-tabs" role="tablist" aria-label="Разделы кабинета">' +
+        '<button type="button" role="tab" aria-selected="true" aria-controls="teacherStatsPanel" id="teacherStatsTab">Статистика</button>' +
+        '<button type="button" role="tab" aria-selected="false" aria-controls="teacherStudentsPanel" id="teacherStudentsTab">Управление учениками</button>' +
+        '<button type="button" role="tab" aria-selected="false" aria-controls="teacherArchivePanel" id="teacherArchiveTab">Старые данные</button></div>' +
+      '<section id="teacherStatsPanel" role="tabpanel" aria-labelledby="teacherStatsTab"></section>' +
+      '<section id="teacherStudentsPanel" role="tabpanel" aria-labelledby="teacherStudentsTab" hidden>' +
+        '<div class="teacher-invite"><div><h3>Вход для учеников</h3>' +
+        '<p>Отправьте ссылку ученикам. Логин у всех 4, пароль у каждого свой.</p></div>' +
+        '<div class="teacher-action-group"><button class="sp5-btn" type="button" id="teacherCopyLink">Копировать ссылку</button>' +
+        '<button class="sp5-btn" type="button" id="teacherQR">Показать QR-код</button></div></div>' +
+      '</section>' +
+      '<section id="teacherArchivePanel" role="tabpanel" aria-labelledby="teacherArchiveTab" hidden>' +
+        '<div class="teacher-archive-head"><div><h3>Архив прежней системы</h3>' +
+        '<p>Здесь хранятся результаты старых профилей. Они не объединяются с новыми аккаунтами.</p></div>' +
+        '<div class="teacher-action-group"><button class="sp5-btn" type="button" id="teacherRefresh">Обновить</button>' +
+        '<button class="sp5-btn" type="button" id="teacherExcel">Скачать Excel</button></div></div>' +
+        '<div class="teacher-tabs" aria-label="Отчёты архива">' +
         '<button class="teacher-tab is-active" type="button" data-teacher-tab="overview">Обзор</button>' +
-        '<button class="teacher-tab" type="button" data-teacher-tab="students">Ученики</button>' +
+        '<button class="teacher-tab" type="button" data-teacher-tab="students">Профили</button>' +
         '<button class="teacher-tab" type="button" data-teacher-tab="modules">Модули</button>' +
         '<button class="teacher-tab" type="button" data-teacher-tab="assignments">Задания</button>' +
-        '<button class="teacher-tab" type="button" data-teacher-tab="writings">Работы</button>' +
-        '<button class="teacher-tab" type="button" data-teacher-tab="voice">Голос</button>' +
+        '<button class="teacher-tab" type="button" data-teacher-tab="writings">Письменные работы</button>' +
+        '<button class="teacher-tab" type="button" data-teacher-tab="voice">Аудиозаписи</button>' +
         '<button class="teacher-tab" type="button" data-teacher-tab="errors">Ошибки</button>' +
         '<button class="teacher-tab" type="button" data-teacher-tab="common">Общие ошибки</button>' +
-        '<button class="teacher-tab" type="button" data-teacher-tab="events">События</button>' +
-      '</div>' +
-      '<div id="teacherReport"><div class="teacher-loading">Считаем отчёт…</div></div>';
+        '<button class="teacher-tab" type="button" data-teacher-tab="events">События</button></div>' +
+        '<div id="teacherReport"><div class="teacher-loading">Откройте архив для загрузки отчётов.</div></div>' +
+      '</section></div>';
 
+    if (window.SP5_STUDENT_ADMIN) window.SP5_STUDENT_ADMIN.mount(client, selected);
     teacherTab = 'overview';
+    let archiveLoaded = false;
+    const sections = ['Stats', 'Students', 'Archive'];
+    function selectSection(section) {
+      sections.forEach(name => {
+        $('#teacher' + name + 'Panel', body).hidden = name !== section;
+        $('#teacher' + name + 'Tab', body).setAttribute('aria-selected', String(name === section));
+      });
+      if (section === 'Archive' && !archiveLoaded) { archiveLoaded = true; loadReport(client, selected); }
+    }
+    sections.forEach(name => {
+      $('#teacher' + name + 'Tab', body).onclick = () => selectSection(name);
+    });
+    if (window.SP5_TEACHER_STATS) window.SP5_TEACHER_STATS.mount(client, selected, $('#teacherStatsPanel', body));
+    const tabs = $('.teacher-main-tabs', body);
+    tabs.addEventListener('keydown', e => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      const current = sections.findIndex(name => $('#teacher' + name + 'Tab', body).getAttribute('aria-selected') === 'true');
+      const next = sections[(current + (e.key === 'ArrowRight' ? 1 : sections.length - 1)) % sections.length];
+      selectSection(next);
+      $('#teacher' + next + 'Tab', body).focus();
+    });
     $('#teacherLogout', body).addEventListener('click', async () => {
       await client.auth.signOut();
       clearTeacherMode();
@@ -665,21 +790,23 @@
         toast('Не удалось скопировать ссылку');
       }
     });
-    loadReport(client, selected);
   }
 
-  function renderCreateClass(client, session, message) {
+  function newInternalClassCode() {
+    const bytes = crypto.getRandomValues(new Uint8Array(8));
+    return 'C-' + Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('').toUpperCase();
+  }
+
+  function renderCreateClass(client, session) {
     const body = $('#teacherBody', modal);
-    const year = new Date().getFullYear();
     body.innerHTML =
       '<div class="teacher-top"><div><span class="teacher-badge">Учитель</span><b>' + esc(session.user.email || '') + '</b></div>' +
         '<button class="sp5-btn" type="button" id="teacherLogout2">Выйти</button></div>' +
       '<div class="teacher-create">' +
         '<h3>Создайте класс</h3>' +
-        '<p class="sp5-muted">Код класса — короткий, без пробелов. Его увидят ученики в ссылке.</p>' +
-        '<label class="teacher-field">Название<input id="newClassName" placeholder="5 Г · английский"></label>' +
-        '<label class="teacher-field">Код класса<input id="newClassCode" value="5G-' + year + '" maxlength="24"></label>' +
-        (message ? '<div class="teacher-error">' + esc(message) + '</div>' : '') +
+        '<p class="sp5-muted">Укажите название. Входы учеников можно создать после добавления класса.</p>' +
+        '<label class="teacher-field">Название<input id="newClassName" maxlength="100" placeholder="5 Г · английский"></label>' +
+        '<p id="newClassStatus" class="teacher-error" role="status" hidden></p>' +
         '<button class="sp5-btn primary" type="button" id="createClassBtn">Создать класс</button>' +
       '</div>';
     $('#teacherLogout2', body).addEventListener('click', async () => {
@@ -689,21 +816,25 @@
     });
     $('#createClassBtn', body).addEventListener('click', async () => {
       const name = $('#newClassName', body).value.trim();
-      const code = normalizeCode($('#newClassCode', body).value);
-      if (!name || code.length < 3) {
-        renderCreateClass(client, session, 'Заполните название и код класса (минимум 3 символа).');
-        return;
-      }
+      const status = $('#newClassStatus', body);
       const btn = $('#createClassBtn', body);
+      function fail(message) { status.textContent = message; status.hidden = false; }
+      if (!name) { fail('Введите название класса.'); return; }
+      status.hidden = true;
       btn.disabled = true;
-      const { data, error } = await client.from('classes').insert({ name, code }).select().single();
-      if (error) {
-        btn.disabled = false;
-        renderCreateClass(client, session, error.message);
-        return;
-      }
-      selectedClassId = data.id;
-      renderCabinet(client, session);
+      try {
+        for (let attempt = 0; attempt < 3; attempt++) {
+          const code = newInternalClassCode();
+          const { data, error } = await client.from('classes').insert({ name, code }).select().single();
+          if (error && error.code === '23505' && attempt < 2) continue;
+          if (error || !data) { fail('Не удалось создать класс. Проверьте подключение и повторите.'); return; }
+          selectedClassId = data.id;
+          renderCabinet(client, session);
+          return;
+        }
+      } catch (_) {
+        fail('Не удалось создать класс. Проверьте подключение и повторите.');
+      } finally { btn.disabled = false; }
     });
   }
 
@@ -943,6 +1074,7 @@
     } catch (e) {
       if (!writingsError) writingsError = (e && e.message) ? e.message : 'ошибка сети';
     }
+    if (!host.isConnected || $('#teacherReport', modal) !== host) return;
     teacherState = { client, cls, rows: rows, assignments, writings, notes, writingsError };
     renderTeacherReport();
   }
@@ -1021,7 +1153,7 @@
     // Работы, голос и задания читаются из своих таблиц и видны даже в новом классе без событий.
     const noEventTabs = { assignments: 1, writings: 1, voice: 1 };
     if (!rows.length && !noEventTabs[teacherTab]) {
-      host.innerHTML = '<div class="teacher-empty"><b>Пока нет событий</b><span>Отправьте ученикам ссылку класса и попросите открыть хотя бы один урок или тест.</span></div>';
+      host.innerHTML = '<div class="teacher-empty"><b>Пока нет событий</b><span>В архиве этого класса пока нет событий.</span></div>';
       return;
     }
 
@@ -1153,7 +1285,7 @@
       ).join('');
       host.innerHTML =
         '<div class="teacher-common-hero"><div><span class="teacher-badge">Общие ошибки</span>' +
-          '<h3>Что чаще всего проваливает класс</h3>' +
+          '<h3>Частые ошибки класса</h3>' +
           '<p>Задания отсортированы по количеству ошибок. Если задание решали меньше двух раз, оно не попадает в список.</p>' +
           (top.length ? '<button class="sp5-btn primary" type="button" data-create-drill style="margin-top:9px">Создать тренировку по главной ошибке</button>' : '') +
           '</div>' +
@@ -1205,7 +1337,7 @@
       today.setDate(today.getDate() + 7);
       const dueDefault = today.toISOString().slice(0, 10);
       host.innerHTML =
-        '<div class="teacher-section"><div class="teacher-section-head"><h3>Новое задание</h3><span>Появится у учеников на главной</span></div>' +
+        '<div class="teacher-section"><div class="teacher-section-head"><h3>Новое задание</h3><span>Прежняя система заданий</span></div>' +
           '<div class="teacher-assign-form">' +
             '<label class="teacher-field">Название<input id="assignTitle" placeholder="Повторить модуль 1"></label>' +
             '<label class="teacher-field">Модуль<select id="assignModule">' + moduleOptions + '</select></label>' +
@@ -1223,7 +1355,7 @@
               '<td>' + d.size + ' / ' + students.size + '</td>' +
               '<td class="' + (over ? 'is-bad' : '') + '">' + (over ? 'срок прошёл' : 'активно') + '</td></tr>';
           }).join('') : '<tr><td colspan="5">Заданий пока нет.</td></tr>') + '</tbody></table></div></div>' +
-        '<div class="teacher-note">Ученик видит задание на главной странице и отмечает его выполненным. Для теста кнопка «Открыть» запускает тест модуля.</div>';
+        '<div class="teacher-note">Задания прежней системы сохранены в архиве. Новые личные аккаунты учеников их не получают.</div>';
       const create = async () => {
         const title = $('#assignTitle', host).value.trim();
         const select = $('#assignModule', host);
@@ -1580,11 +1712,13 @@
     submitWriting: submitWriting,
     groupVoiceRecordings: groupVoiceRecordings,
     openTeacher: openTeacher,
-    askClassCode: askClassCode,
-    askStudentName: editStudentName,
+    askClassCode: () => document.dispatchEvent(new Event('sp5:open-student-account')),
+    askStudentName: () => document.dispatchEvent(new Event('sp5:open-student-account')),
     setClassCode: setClassCode,
     setStudentName: setStudentName,
     clearStudentProfile: clearStudentProfile,
+    legacyQueueCount: legacyQueueCount,
+    downloadLegacyQueue: downloadLegacyQueue,
     getClassCode: () => classCode,
     getStudentCode: () => studentCode,
     getStudentName: () => studentName,
@@ -1594,6 +1728,9 @@
   $$('[data-open-teacher]').forEach(btn => btn.addEventListener('click', openTeacher));
   document.addEventListener('sp5:test-done', () => renderHomework());
   setTimeout(renderHomework, 1800);
+  if (Array.isArray(legacyQueue) && legacyQueue.length) {
+    setTimeout(() => toast('Ранее неотправленные результаты сохранены на устройстве и требуют проверки учителем.'), 3000);
+  }
 
   window.addEventListener('online', flush);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
@@ -1602,8 +1739,5 @@
   if (new URLSearchParams(window.location.search).get('teacher') === '1') {
     setTeacherMode(true);
     setTimeout(openTeacher, 500);
-  } else {
-    setTimeout(maybeAskClass, 900);
-    setTimeout(maybeAskName, 2200);
   }
 })();
